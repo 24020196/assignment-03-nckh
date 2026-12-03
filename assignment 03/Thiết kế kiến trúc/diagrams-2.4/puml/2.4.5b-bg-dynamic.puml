@@ -1,0 +1,134 @@
+@startuml
+skinparam dpi 140
+skinparam maxMessageSize 200
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+hide footbox
+<style>
+sequenceDiagram {
+  participant {
+    Padding 10
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  actor {
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  lifeLine {
+    LineColor #2C3E50
+  }
+  arrow {
+    LineColor #2C3E50
+  }
+  note {
+    BackgroundColor #FFFDE7
+    LineColor #795548
+  }
+  group {
+    LineColor #2C3E50
+    BackgroundColor #FFFFFF
+  }
+  groupHeader {
+    BackgroundColor #ECEFF1
+    LineColor #2C3E50
+  }
+}
+</style>
+
+participant ":JobClient" as Client #FFF9C4
+participant ":SpringBoot" as Boot #E1F5FE
+participant ":BackgroundJobSchedulerSystem" as Jobs #81D4FA
+participant ":ScheduledJob" as JobEntity
+participant ":TaskScheduler" as Sched #E1F5FE
+participant ":ScheduledJobHandler" as Handler #FFF9C4
+participant "notify : INotificationSystem" as Notify
+participant "faculty : IFacultyManagementSystem" as FacSys
+participant "audit : IAuditLogSystem" as Audit
+
+group 1. Job Registration (HttpRequestThread, in Business TX - see 2.4.3)
+  activate Client
+  Client -> Jobs : 1. scheduleShiftJobs(shift) [via IBackgroundJobSchedulerSystem]
+  activate Jobs
+  Jobs -> JobEntity : 1.1. persist(jobType, targetId, scheduledAt, scheduleVersion) [via JPA]
+  activate JobEntity
+  JobEntity --> Jobs : stagedInBusinessTx
+  deactivate JobEntity
+  Jobs --> Client : return (visible only after business TX commits)
+  deactivate Jobs
+  note over Client, JobEntity : Job becomes eligible for polling only after business TX commits;\nif business TX rolls back, no ScheduledJob is staged
+  deactivate Client
+end
+
+opt Application Restart (Fallback Recovery)
+  activate Boot
+  Boot -> Jobs : 2. executeFallbackRecovery() [via IBackgroundJobSchedulerSystem]
+  activate Jobs
+  Jobs -> JobEntity : 2.1. resetInterruptedOrMissedDueJobs() [via JPA]
+  activate JobEntity
+  JobEntity --> Jobs : List<ScheduledJob> (reset to PENDING)
+  deactivate JobEntity
+  Jobs --> Boot : recoveryQueued
+  deactivate Jobs
+  deactivate Boot
+end
+
+loop Periodic Due-Job Poll (TaskSchedulerThread)
+  activate Sched
+  Sched -> Sched : 3. pollDueJobs()
+  Sched -> JobEntity : 3.1. findDueJobs(now) [via JPA]
+  activate JobEntity
+  JobEntity --> Sched : List<ScheduledJob>
+  deactivate JobEntity
+  loop For each dueJob
+    Sched -> Handler : 3.2. execute(job) [dispatched to AsyncWorkerThread]
+    activate Handler
+    Handler -> JobEntity : 3.2.1. atomicClaim(PENDING -> RUNNING)
+    activate JobEntity
+    JobEntity --> Handler : boolean (claimed / alreadyTaken)
+    deactivate JobEntity
+    opt Claim successful
+      Handler -> Handler : 3.2.2. verifyTargetStateAndVersion(job) [re-read target & compare scheduleVersion]
+      alt Cancelled or scheduleVersion obsolete
+        Handler -> JobEntity : 3.2.3a. updateStatus(SKIPPED)
+        activate JobEntity
+        JobEntity --> Handler : skipped
+        deactivate JobEntity
+      else Valid due job (new business TX - see 2.4.3)
+        Handler -> Handler : 3.2.3b. applyBusinessStateChange(job) [update business entity with latest data]
+        opt Job requires notification (reminder / phase / deadline)
+          Handler -> Notify : 3.2.3c. broadcastNotification(recipients, n) [or sendUserNotification]
+          activate Notify
+          Notify --> Handler : staged
+          deactivate Notify
+        end
+        opt Job closes registration shift
+          Handler -> FacSys : 3.2.3d. exportApprovedTopicsAndGroups(shift, topics)
+          activate FacSys
+          FacSys --> Handler : taskId : String (staged)
+          deactivate FacSys
+        end
+        Handler -> Audit : 3.2.3e. recordImmutableLog(bgStateChangeEvent)
+        activate Audit
+        Audit --> Handler : AuditLog
+        deactivate Audit
+        alt Execution succeeds
+          Handler -> JobEntity : 3.2.4a. updateStatus(DONE) [commit TX with changes, AuditLog & Outbox]
+          activate JobEntity
+          JobEntity --> Handler : committed
+          deactivate JobEntity
+        else Execution fails
+          note over Handler : Rollback business TX (see 2.4.3)
+          Handler -> JobEntity : 3.2.4b. saveRetryState(retryCount, nextRetryAt) [REQUIRES_NEW]
+          activate JobEntity
+          JobEntity --> Handler : retryScheduled
+          deactivate JobEntity
+        end
+      end
+    end
+    deactivate Handler
+  end
+  deactivate Sched
+end
+@enduml

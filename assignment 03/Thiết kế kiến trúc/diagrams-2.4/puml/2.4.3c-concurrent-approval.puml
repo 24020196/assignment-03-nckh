@@ -1,0 +1,99 @@
+@startuml
+skinparam dpi 160
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+hide footbox
+<style>
+sequenceDiagram {
+  participant {
+    Padding 10
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  actor {
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  lifeLine {
+    LineColor #2C3E50
+  }
+  arrow {
+    LineColor #2C3E50
+  }
+  note {
+    BackgroundColor #FFFDE7
+    LineColor #795548
+  }
+  group {
+    LineColor #2C3E50
+    BackgroundColor #FFFFFF
+  }
+  groupHeader {
+    BackgroundColor #ECEFF1
+    LineColor #2C3E50
+  }
+}
+</style>
+
+participant "reqA : TransactionClient" as ReqA #FFF9C4
+participant "reqB : TransactionClient" as ReqB #FFF9C4
+participant ":TransactionInterceptor" as TxInt #E1F5FE
+participant ":PlatformTransactionManager" as TxMgr #E1F5FE
+participant ":ResearchTopicDB" as DB #81D4FA
+participant ":MySQL" as SQL #CFD8DC
+
+note over ReqA, ReqB : Two concurrent TopicRegistrationManager requests\ncompeting for the last slot of a ResearchTopic (@Transactional)
+
+ReqA -> DB : 1. lockStudentAndTopic(studentA, topicId) [TX A]
+activate ReqA
+activate DB
+DB -> SQL : 1.1. SELECT ... FOR UPDATE Account(A), then ResearchTopic
+activate SQL
+SQL --> DB : locksAcquired (TX A)
+deactivate SQL
+DB --> ReqA : ResearchTopic (remainingQuota = 1)
+deactivate DB
+
+ReqB -> DB : 2. lockStudentAndTopic(studentB, topicId) [TX B]
+activate ReqB
+activate DB
+DB -> SQL : 2.1. SELECT ... FOR UPDATE Account(B), then ResearchTopic
+activate SQL
+note right of SQL : TX B waits for ResearchTopic row lock
+
+ReqA -> DB : 1.2. saveMembership(membershipA)
+DB -> SQL : 1.2.1. INSERT StudentPeriodMembership (UNIQUE)\nUPDATE Topic(FULL_QUOTA), reject/cancel pending\nINSERT AuditLog + OutboxEvent
+SQL --> DB : staged
+DB --> ReqA : readyToCommit
+ReqA -> TxInt : 1.3. intercept() [complete @Transactional TX A]
+activate TxInt
+TxInt -> TxMgr : 1.3.1. commit(txA)
+activate TxMgr
+TxMgr -> SQL : 1.3.1.1. COMMIT TX A
+SQL --> TxMgr : committed
+TxMgr --> TxInt : void (committed)
+deactivate TxMgr
+TxInt --> ReqA : Object (approved)
+deactivate TxInt
+deactivate ReqA
+
+SQL --> DB : lockAcquired (TX B) & latest state
+deactivate SQL
+DB --> ReqB : ResearchTopic (status = FULL_QUOTA, remainingQuota = 0)
+deactivate DB
+note over ReqB : Quota exceeded -> throw QuotaExceededException
+ReqB -> TxInt : 2.2. intercept() [rollback @Transactional TX B]
+activate TxInt
+TxInt -> TxMgr : 2.2.1. rollback(txB)
+activate TxMgr
+TxMgr -> SQL : 2.2.1.1. ROLLBACK TX B
+activate SQL
+SQL --> TxMgr : rolledBack
+deactivate SQL
+TxMgr --> TxInt : void (rolledBack)
+deactivate TxMgr
+TxInt --> ReqB : QuotaExceededException
+deactivate TxInt
+deactivate ReqB
+@enduml

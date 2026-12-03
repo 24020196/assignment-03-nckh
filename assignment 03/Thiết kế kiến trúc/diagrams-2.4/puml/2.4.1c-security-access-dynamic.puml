@@ -1,0 +1,81 @@
+@startuml
+skinparam dpi 180
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+hide footbox
+<style>
+sequenceDiagram {
+  participant {
+    Padding 10
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  actor {
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  lifeLine {
+    LineColor #2C3E50
+  }
+  arrow {
+    LineColor #2C3E50
+  }
+  note {
+    BackgroundColor #FFFDE7
+    LineColor #795548
+  }
+  group {
+    LineColor #2C3E50
+    BackgroundColor #FFFFFF
+  }
+  groupHeader {
+    BackgroundColor #ECEFF1
+    LineColor #2C3E50
+  }
+}
+</style>
+
+participant ":SecureClient" as Client #FFF9C4
+participant ":WebSecurity" as WebSec #FFF9C4
+participant ":SessionTokenStore" as TokenStore #E1F5FE
+participant ":SecuredOperation" as Op #FFF9C4
+participant "audit : IAuditLogSystem" as Audit
+
+Client -> WebSec : 1. processRequest(request) [HTTPS]
+activate Client
+activate WebSec
+WebSec -> TokenStore : 1.1. validate(token)
+activate TokenStore
+TokenStore --> WebSec : SessionContext / invalid
+deactivate TokenStore
+
+alt Valid session
+  WebSec -> WebSec : 1.2. establishSecurityContext(context)
+  WebSec -> Op : 1.3. execute(resourceId)
+  activate Op
+  Op -> Op : 1.3.1. authorize(context, resourceId) [@PreAuthorize + object-level]
+  alt Access permitted
+    Op -> Op : 1.3.2. performBusinessOperation()
+    Op --> WebSec : Object (operationResult, 200 OK)
+  else Access denied
+    Op -> Audit : 1.3.3. recordImmutableLog(deniedEvent) [REQUIRES_NEW]
+    activate Audit
+    Audit --> Op : AuditLog
+    deactivate Audit
+    Op --> WebSec : AccessDeniedException (403 Forbidden)
+  end
+  deactivate Op
+else Invalid or expired session
+  WebSec -> Audit : 1.4. recordImmutableLog(unauthEvent) [REQUIRES_NEW]
+  activate Audit
+  Audit --> WebSec : AuditLog
+  deactivate Audit
+  note right of WebSec : Prepare 401 Unauthorized
+end
+
+WebSec -> WebSec : 1.5. clearSecurityContext() [finally]
+WebSec --> Client : 2. HttpResponse
+deactivate WebSec
+deactivate Client
+@enduml

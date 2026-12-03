@@ -1,0 +1,95 @@
+@startuml
+skinparam dpi 180
+skinparam shadowing false
+skinparam hideEmptyMembers false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam roundcorner 0
+hide circle
+skinparam class {
+  BackgroundColor #B3E5FC
+  BorderColor #2C3E50
+  ArrowColor #2C3E50
+  BackgroundColor<<role>> #FFF9C4
+  BackgroundColor<<Interface>> #B3E5FC
+  BackgroundColor<<subsystem>> #81D4FA
+  BackgroundColor<<Persistence>> #81D4FA
+  BackgroundColor<<entity>> #B3E5FC
+  BackgroundColor<<DTO>> #B3E5FC
+  BackgroundColor<<boundary>> #81D4FA
+  BackgroundColor<<control>> #81D4FA
+  BackgroundColor<<framework>> #E1F5FE
+  BackgroundColor<<worker>> #E0F2F1
+  BackgroundColor<<database>> #CFD8DC
+  BackgroundColor<<storage>> #CFD8DC
+  BackgroundColor<<external system>> #ECEFF1
+  BackgroundColor<<external service>> #ECEFF1
+}
+skinparam note {
+  BackgroundColor #FFFDE7
+  BorderColor #795548
+}
+
+class TransactionClient <<role>> {
+  +executeOperation() : void
+  -retryInNewTransaction(boundedAttempts : int) : void
+}
+class TransactionInterceptor <<framework>> {
+  +intercept() : Object
+}
+class PlatformTransactionManager <<Interface>> {
+  +getTransaction(def : TransactionDefinition) : TransactionStatus
+  +commit(status : TransactionStatus) : void
+  +rollback(status : TransactionStatus) : void
+}
+class DBClass <<role>> {
+  +executeProtectedWork() : Object
+}
+class ResearchTopicDB <<Persistence>> {
+  +lockStudentAndTopic(studentId : String, topicId : String) : ResearchTopic
+  +saveMembership(m : StudentPeriodMembership) : void
+}
+class EvaluationDB <<Persistence>> {
+  +lockEvaluationRound(topicId : String) : EvaluationState
+  +saveScoreWithVersionCheck(r : EvaluationRecord) : void
+}
+class ResearchTopic <<entity>> {
+  -topicCode : String
+  -maxQuota : int
+  -currentApprovedStudents : int
+  -finalDefenseScore : float
+  -status : TopicStatusEnum
+}
+class StudentPeriodMembership <<entity>> {
+  -studentId : String
+  -periodId : String
+  -topicId : String
+}
+class EvaluationRecord <<entity>> {
+  -recordId : String
+  -score : float
+  -isFinalized : boolean
+  -version : int
+}
+class MySQL <<database>> {
+  InnoDB Row Locks & UNIQUE
+}
+
+TransactionClient ..> TransactionInterceptor : @Transactional
+TransactionInterceptor ..> PlatformTransactionManager : delegates
+TransactionInterceptor ..> DBClass : invokes
+PlatformTransactionManager ..> MySQL : via JPA / JDBC
+TransactionClient ..> ResearchTopicDB : uses
+TransactionClient ..> EvaluationDB : uses
+ResearchTopicDB ..|> DBClass : <<bind>>
+EvaluationDB ..|> DBClass : <<bind>>
+DBClass ..> MySQL : via ORM
+ResearchTopicDB ..> ResearchTopic : SELECT ... FOR UPDATE
+ResearchTopicDB ..> StudentPeriodMembership : enforces UNIQUE
+EvaluationDB ..> EvaluationRecord : @Version check
+ResearchTopicDB ..> MySQL : via ORM
+EvaluationDB ..> MySQL : via ORM
+note bottom of StudentPeriodMembership : UNIQUE(studentId, periodId)
+note bottom of EvaluationRecord : @Version (UC 2.9 / unfinalized edit)\nUNIQUE(round, topicId, evaluatorId)
+@enduml

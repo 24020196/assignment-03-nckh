@@ -1,0 +1,111 @@
+@startuml
+skinparam dpi 180
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+hide footbox
+<style>
+sequenceDiagram {
+  participant {
+    Padding 10
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  actor {
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  lifeLine {
+    LineColor #2C3E50
+  }
+  arrow {
+    LineColor #2C3E50
+  }
+  note {
+    BackgroundColor #FFFDE7
+    LineColor #795548
+  }
+  group {
+    LineColor #2C3E50
+    BackgroundColor #FFFFFF
+  }
+  groupHeader {
+    BackgroundColor #ECEFF1
+    LineColor #2C3E50
+  }
+}
+</style>
+
+actor User as U
+participant ":SignInForm" as Form
+participant ":AuthenticationManager" as AuthMgr
+participant ":AuthenticationProvider" as AuthProv #E1F5FE
+participant ":UserDB" as UDB
+participant ":SessionTokenStore" as TokenStore #E1F5FE
+participant "audit : IAuditLogSystem" as Audit
+
+note over UDB : All Account, AccountRole & Role records\nare pre-initialized in UserDB (BCrypt passwordHash)
+
+U -> Form : 1. login()
+activate Form
+Form -> AuthMgr : 2. login(username, password) [HTTPS]
+activate AuthMgr
+AuthMgr -> AuthMgr : 2.1. checkTemporaryLock(username, ip)
+alt Account temporarily locked
+  AuthMgr -> Audit : 2.1.1. recordImmutableLog(lockedEvent) [REQUIRES_NEW]
+  activate Audit
+  Audit --> AuthMgr : AuditLog
+  deactivate Audit
+  AuthMgr --> Form : AuthException (locked)
+  Form --> U : Display locked error
+else Account not locked
+  AuthMgr -> AuthProv : 2.2. authenticate(authentication)
+  activate AuthProv
+  AuthProv -> UDB : 2.2.1. findByUsername(username)
+  activate UDB
+  UDB --> AuthProv : Account (passwordHash, status, roles) / not found
+  deactivate UDB
+  note right of AuthProv : Verify passwordHash (BCrypt)\n& account status
+  AuthProv --> AuthMgr : Authentication (accountId, roles) / invalid
+  deactivate AuthProv
+  alt Authentication unsuccessful (invalid credentials or not found)
+    AuthMgr -> UDB : 2.2.2. saveLoginAttemptState(account) [increment / lock 30 min if >= 5 in 5 min]
+    activate UDB
+    UDB --> AuthMgr : void (updated)
+    deactivate UDB
+    AuthMgr -> Audit : 2.2.3. recordImmutableLog(failedEvent) [REQUIRES_NEW]
+    activate Audit
+    Audit --> AuthMgr : AuditLog
+    deactivate Audit
+    AuthMgr --> Form : AuthException (login failed)
+    Form --> U : Display error
+  else Authentication successful
+    AuthMgr -> AuthMgr : 2.3. validateAccessEligibility()
+    alt Account locked or disabled
+      AuthMgr -> Audit : 2.3.1. recordImmutableLog(deniedEvent) [REQUIRES_NEW]
+      activate Audit
+      Audit --> AuthMgr : AuditLog
+      deactivate Audit
+      AuthMgr --> Form : AuthException (access denied)
+      Form --> U : Display error
+    else Eligible
+      AuthMgr -> UDB : 2.4. saveLoginAttemptState(account) [reset failure counter]
+      activate UDB
+      UDB --> AuthMgr : void (updated)
+      deactivate UDB
+      AuthMgr -> TokenStore : 2.5. createToken(accountId, roles)
+      activate TokenStore
+      TokenStore --> AuthMgr : opaqueToken : String (TTL 30 min)
+      deactivate TokenStore
+      AuthMgr -> Audit : 2.6. recordImmutableLog(successEvent)
+      activate Audit
+      Audit --> AuthMgr : AuditLog
+      deactivate Audit
+      AuthMgr --> Form : token : String (+ Secure/HttpOnly/SameSite cookie)
+      Form --> U : Display available functions
+    end
+  end
+end
+deactivate AuthMgr
+deactivate Form
+@enduml

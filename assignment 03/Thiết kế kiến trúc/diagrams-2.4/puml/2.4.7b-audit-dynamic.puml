@@ -1,0 +1,90 @@
+@startuml
+skinparam dpi 180
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+hide footbox
+<style>
+sequenceDiagram {
+  participant {
+    Padding 10
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  actor {
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  lifeLine {
+    LineColor #2C3E50
+  }
+  arrow {
+    LineColor #2C3E50
+  }
+  note {
+    BackgroundColor #FFFDE7
+    LineColor #795548
+  }
+  group {
+    LineColor #2C3E50
+    BackgroundColor #FFFFFF
+  }
+  groupHeader {
+    BackgroundColor #ECEFF1
+    LineColor #2C3E50
+  }
+}
+</style>
+
+participant ":AuditClient" as Client #FFF9C4
+participant ":AuditLogSystem" as Audit #81D4FA
+participant ":AdminDB" as ADB #81D4FA
+participant "notify : INotificationSystem" as Notify
+
+group Scenario 1: Valid Business Change (Propagation.REQUIRED - same TX, see 2.4.3)
+  activate Client
+  note right of Client : Business update runs inside @Transactional\n(commit/rollback managed by 2.4.3)
+  Client -> Audit : 1. recordImmutableLog(event) [via IAuditLogSystem]
+  activate Audit
+  Audit -> ADB : 1.1. insertAuditLog(log) [INSERT only]
+  activate ADB
+  ADB --> Audit : AuditLog / exception
+  deactivate ADB
+  Audit --> Client : AuditLog / exception (rolls back business TX if audit fails)
+  deactivate Audit
+  deactivate Client
+end
+
+group Scenario 2: Failed Auth / Authorization / Rejected Action (Propagation.REQUIRES_NEW - see 2.4.3)
+  activate Client
+  Client -> Audit : 2. recordImmutableLog(failedEvent) [via IAuditLogSystem, REQUIRES_NEW]
+  activate Audit
+  Audit -> ADB : 2.1. insertAuditLog(log) [independent TX, INSERT only]
+  activate ADB
+  ADB --> Audit : AuditLog / exception
+  deactivate ADB
+  opt Critical security event (e.g., brute-force lock / malware)
+    Audit -> Notify : 2.2. broadcastNotification(admins, securityAlert)
+    activate Notify
+    Notify --> Audit : queued
+    deactivate Notify
+  end
+  Audit --> Client : AuditLog (committed even if main request is denied)
+  deactivate Audit
+  deactivate Client
+end
+
+group Scenario 3: Retrieve Audit Logs (Admin Read-Only, NFR 2.4 & 2.5.3)
+  activate Client
+  Client -> Audit : 3. retrieveAuditLogs(filter) [via IAuditLogSystem]
+  activate Audit
+  Audit -> ADB : 3.1. findAuditLogs(filter) [SELECT only]
+  activate ADB
+  ADB --> Audit : List<AuditLog>
+  deactivate ADB
+  Audit -> Audit : 3.2. maskScoreForAdmin(logs)
+  Audit --> Client : List<AuditLog> (score values masked for Admin)
+  deactivate Audit
+  deactivate Client
+end
+@enduml

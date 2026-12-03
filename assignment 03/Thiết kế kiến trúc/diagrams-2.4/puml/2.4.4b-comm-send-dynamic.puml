@@ -1,0 +1,106 @@
+@startuml
+skinparam dpi 180
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+hide footbox
+<style>
+sequenceDiagram {
+  participant {
+    Padding 10
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  actor {
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  lifeLine {
+    LineColor #2C3E50
+  }
+  arrow {
+    LineColor #2C3E50
+  }
+  note {
+    BackgroundColor #FFFDE7
+    LineColor #795548
+  }
+  group {
+    LineColor #2C3E50
+    BackgroundColor #FFFFFF
+  }
+  groupHeader {
+    BackgroundColor #ECEFF1
+    LineColor #2C3E50
+  }
+}
+</style>
+
+participant ":NotificationClient" as Client #FFF9C4
+participant ":NotificationSystem" as Notify #81D4FA
+participant ":InteractionDB" as DB #81D4FA
+participant ":OutboxEvent" as Outbox
+participant ":NotificationWorker" as Worker #E0F2F1
+participant ":NotificationDelivery" as Deliv #FFF9C4
+
+group 1. Stage Notification & Outbox (in Business TX - see 2.4.3)
+  activate Client
+  Client -> Notify : 1. sendUserNotification(recipient, notification) [or broadcastNotification, via INotificationSystem]
+  activate Notify
+  Notify -> DB : 1.1. saveNotificationAndRecipients(notification, recipients)
+  activate DB
+  DB --> Notify : savedInTx
+  deactivate DB
+  Notify -> Outbox : 1.2. stageOutboxEvent(payload, PENDING) [same business TX]
+  activate Outbox
+  Outbox --> Notify : stagedInTx
+  deactivate Outbox
+  Notify --> Client : return (staged, not yet delivered)
+  deactivate Notify
+  deactivate Client
+end
+
+alt Business transaction commits (see 2.4.3)
+  note over Worker : AsyncWorkerThread runs after commit (no business locks held)
+  activate Worker
+  Worker -> Worker : 2. pollAndDispatchOutbox()
+  Worker -> Outbox : 2.1. claimCommittedAtomically()
+  activate Outbox
+  Outbox --> Worker : OutboxEvent
+  deactivate Outbox
+  Worker -> DB : 2.2. checkRevokedAndRecipientStatus(notificationId)
+  activate DB
+  DB --> Worker : boolean (active / revoked)
+  deactivate DB
+
+  alt Not revoked and still pending
+    Worker -> Deliv : 2.3. deliver(channel [SSE / Email], event)
+    activate Deliv
+    Deliv --> Worker : DeliveryResult
+    deactivate Deliv
+    alt Delivery successful
+      Worker -> DB : 2.4a. recordDeliveryStatus(recipient, DELIVERED)
+      activate DB
+      DB --> Worker : updated
+      deactivate DB
+      Worker -> Outbox : 2.4b. markCompleted()
+      activate Outbox
+      Outbox --> Worker : completed
+      deactivate Outbox
+    else Retryable failure (e.g., SMTP transient error)
+      Worker -> Outbox : 2.4c. updateRetryCountAndNextRetryAt()
+      activate Outbox
+      Outbox --> Worker : scheduledForRetry
+      deactivate Outbox
+    end
+  else Revoked or already completed
+    Worker -> Outbox : 2.5. markSkippedOrFinalized()
+    activate Outbox
+    Outbox --> Worker : finalized
+    deactivate Outbox
+  end
+  deactivate Worker
+else Business transaction rolls back (see 2.4.3)
+  note over DB, Outbox : Staged Notification & OutboxEvent rolled back; nothing dispatched
+end
+@enduml

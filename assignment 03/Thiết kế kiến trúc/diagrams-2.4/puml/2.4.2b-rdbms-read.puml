@@ -1,0 +1,68 @@
+@startuml
+skinparam dpi 180
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+hide footbox
+<style>
+sequenceDiagram {
+  participant {
+    Padding 10
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  actor {
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  lifeLine {
+    LineColor #2C3E50
+  }
+  arrow {
+    LineColor #2C3E50
+  }
+  note {
+    BackgroundColor #FFFDE7
+    LineColor #795548
+  }
+  group {
+    LineColor #2C3E50
+    BackgroundColor #FFFFFF
+  }
+  groupHeader {
+    BackgroundColor #ECEFF1
+    LineColor #2C3E50
+  }
+}
+</style>
+
+participant ":PersistencyClient" as Client #FFF9C4
+participant ":DBClass" as DB #FFF9C4
+participant ":JpaRepository" as Repo #E1F5FE
+participant ":EntityManager" as EM #E1F5FE
+participant ":DataSource" as DS #E1F5FE
+participant ":MySQL" as SQL #CFD8DC
+
+Client -> DB : 1. read(id)
+activate Client
+activate DB
+DB -> Repo : 1.1. findById(id)
+activate Repo
+Repo -> EM : 1.1.1. find(type, id)
+activate EM
+EM -> DS : 1.1.1.1. getConnection() [HikariCP]
+activate DS
+DS -> SQL : SELECT (via Hibernate / JDBC)
+activate SQL
+SQL --> DS : Result rows / empty
+deactivate SQL
+DS --> EM : Connection / ResultSet
+deactivate DS
+EM --> Repo : PersistentClass / null
+deactivate EM
+Repo --> DB : Optional<PersistentClass>
+deactivate Repo
+DB --> Client : PersistentClass / not found
+deactivate DB
+deactivate Client
+@enduml

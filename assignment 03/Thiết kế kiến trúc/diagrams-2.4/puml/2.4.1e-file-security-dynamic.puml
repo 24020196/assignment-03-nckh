@@ -1,0 +1,121 @@
+@startuml
+skinparam dpi 180
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+hide footbox
+<style>
+sequenceDiagram {
+  participant {
+    Padding 10
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  actor {
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  lifeLine {
+    LineColor #2C3E50
+  }
+  arrow {
+    LineColor #2C3E50
+  }
+  note {
+    BackgroundColor #FFFDE7
+    LineColor #795548
+  }
+  group {
+    LineColor #2C3E50
+    BackgroundColor #FFFFFF
+  }
+  groupHeader {
+    BackgroundColor #ECEFF1
+    LineColor #2C3E50
+  }
+}
+</style>
+
+participant ":FileClient" as Client #FFF9C4
+participant ":FileSecurityAndStorageSystem" as FS #81D4FA
+participant ":SystemConfig" as Config
+participant ":ClamAV" as AV #ECEFF1
+participant ":FileStorage" as Store #CFD8DC
+participant ":AttachmentDB" as ADB #81D4FA
+participant "audit : IAuditLogSystem" as Audit
+participant "notify : INotificationSystem" as Notify
+
+group Upload Secure Attachment (Synchronous in HttpRequestThread)
+  Client -> FS : 1. uploadSecureAttachment(file, type) [via IFileSecurityAndStorageSystem]
+  activate Client
+  activate FS
+  FS -> Config : 1.1. getValue(maxSizeKey) [5MB CV / 50MB others]
+  activate Config
+  Config --> FS : maxAllowedSize : String
+  deactivate Config
+  FS -> FS : 1.2. verifyFileExtensionAndSize(file, type) [block .exe/.bat/.sh/.vbs/.cmd/.msi]
+  alt Invalid extension or exceeds limit
+    FS --> Client : ValidationException (rejected)
+  else Format & size valid
+    FS -> AV : 1.3. scanStream(stream) [synchronous clamd]
+    activate AV
+    AV --> FS : ScanResult (CLEAN / INFECTED / ERROR)
+    deactivate AV
+    alt Malware detected or scanner unavailable
+      FS -> Audit : 1.3.1. recordImmutableLog(threatOrScanError) [REQUIRES_NEW]
+      activate Audit
+      Audit --> FS : AuditLog
+      deactivate Audit
+      opt Malware detected or scanner unavailable
+        FS -> Notify : 1.3.2. broadcastNotification(admins, securityAlert)
+        activate Notify
+        Notify --> FS : queued
+        deactivate Notify
+      end
+      FS --> Client : SecurityException (file not published)
+    else Scan CLEAN
+      FS -> Store : 1.4. write(storageKey, data)
+      activate Store
+      Store --> FS : stored
+      deactivate Store
+      FS -> ADB : 1.5. saveMetadata(meta) [in business TX - see 2.4.3]
+      activate ADB
+      ADB --> FS : AttachmentMetadata
+      deactivate ADB
+      FS -> Audit : 1.6. recordImmutableLog(uploadEvent) [in business TX - see 2.4.3]
+      activate Audit
+      Audit --> FS : AuditLog
+      deactivate Audit
+      FS --> Client : AttachmentMetadata (confirmed after TX commit)
+    end
+  end
+  deactivate FS
+  deactivate Client
+end
+
+group Retrieve Secure Attachment (No Public Storage URL)
+  Client -> FS : 2. retrieveAttachment(fileId) [via IFileSecurityAndStorageSystem]
+  activate Client
+  activate FS
+  FS -> FS : 2.1. verifyObjectLevelAuthorization(fileId)
+  FS -> ADB : 2.2. findById(fileId)
+  activate ADB
+  ADB --> FS : AttachmentMetadata
+  deactivate ADB
+  alt Authorized & physical file available
+    FS -> Store : 2.3. read(storageKey)
+    activate Store
+    Store --> FS : byte[]
+    deactivate Store
+    FS --> Client : FileData
+  else Physical file missing after restore
+    FS -> ADB : 2.4. markUnavailable(fileId)
+    activate ADB
+    ADB --> FS : updated
+    deactivate ADB
+    FS --> Client : FileUnavailableException
+  end
+  deactivate FS
+  deactivate Client
+end
+@enduml

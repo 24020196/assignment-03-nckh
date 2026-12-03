@@ -1,0 +1,132 @@
+@startuml
+skinparam dpi 180
+skinparam shadowing false
+skinparam hideEmptyMembers false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam roundcorner 0
+hide circle
+skinparam class {
+  BackgroundColor #B3E5FC
+  BorderColor #2C3E50
+  ArrowColor #2C3E50
+  BackgroundColor<<role>> #FFF9C4
+  BackgroundColor<<Interface>> #B3E5FC
+  BackgroundColor<<subsystem>> #81D4FA
+  BackgroundColor<<Persistence>> #81D4FA
+  BackgroundColor<<entity>> #B3E5FC
+  BackgroundColor<<DTO>> #B3E5FC
+  BackgroundColor<<boundary>> #81D4FA
+  BackgroundColor<<control>> #81D4FA
+  BackgroundColor<<framework>> #E1F5FE
+  BackgroundColor<<worker>> #E0F2F1
+  BackgroundColor<<database>> #CFD8DC
+  BackgroundColor<<storage>> #CFD8DC
+  BackgroundColor<<external system>> #ECEFF1
+  BackgroundColor<<external service>> #ECEFF1
+}
+skinparam note {
+  BackgroundColor #FFFDE7
+  BorderColor #795548
+}
+
+class PersistencyClient <<role>> {
+  +accessData() : void
+}
+class TransactionInterceptor <<framework>> {
+  +interceptTransactional() : Object
+}
+class PlatformTransactionManager <<Interface>> {
+  +getTransaction(def : TransactionDefinition) : TransactionStatus
+  +commit(status : TransactionStatus) : void
+  +rollback(status : TransactionStatus) : void
+}
+class DBManager <<Persistence>> {
+  +supportDataAccess() : void
+}
+class DBClass <<role>> {
+  +read(id : String) : PersistentClass
+  +create(entity : PersistentClass) : PersistentClass
+  +update(entity : PersistentClass) : PersistentClass
+  +delete(entity : PersistentClass) : void
+}
+class PersistentClass <<role>> {
+  +getId() : String
+}
+class JpaRepository <<Interface>> {
+  +findById(id : String) : Optional<T>
+  +save(entity : T) : T
+  +delete(entity : T) : void
+  +bindRepositoryProxies(emf : EntityManagerFactory) : void
+}
+class EntityManager <<Interface>> {
+  +find(type : Class, id : String) : T
+  +persist(entity : Object) : void
+  +remove(entity : Object) : void
+  +flush() : void
+}
+class EntityManagerFactory <<Interface>> {
+  +initializeJpaAndHibernate(ds : DataSource) : void
+  +createEntityManager() : EntityManager
+}
+class SpringBoot <<framework>> {
+  +initializePersistence() : void
+}
+class DataSource <<Interface>> {
+  +initializeConnectionPool(config : Object) : void
+  +getConnection() : Connection
+}
+class MySQL <<database>> {
+  InnoDB Engine
+}
+class AttachmentDB <<Persistence>> {
+  +saveMetadata(meta : AttachmentMetadata) : AttachmentMetadata
+}
+class FileStorage <<storage>> {
+  +copyAttachmentFiles() : FileArchive
+  +restoreFileStorage() : void
+}
+class BackupProcess <<worker>> {
+  +runFullBackup() : void
+  +exportBinaryLogs() : void
+  +copyAttachmentFiles() : void
+}
+class BackupStorage <<storage>> {
+  +storeFullBackup(snapshot : Object) : void
+  +storeBinaryLogs(logs : Object) : void
+  +storeFileBackup(archive : Object) : void
+  +fetchLatestFullBackupAndBinlogs() : Object
+}
+class RecoveryOperator <<role>> {
+  +restartAppAndTriggerFallbackRecovery() : void
+  +reconcileBusinessIntegrityAndAttachmentChecksums() : void
+}
+
+PersistencyClient ..> TransactionInterceptor : @Transactional
+TransactionInterceptor ..> PlatformTransactionManager : manages TX
+TransactionInterceptor ..> DBClass : invokes
+PersistencyClient ..> DBClass : uses
+DBManager ..> DBClass : supports
+DBClass ..> PersistentClass : manages
+DBClass ..> JpaRepository : delegates
+JpaRepository ..> EntityManager : uses
+JpaRepository ..> EntityManagerFactory : binds
+PlatformTransactionManager ..> EntityManager : flushes & commits
+PlatformTransactionManager ..> DataSource : BEGIN / COMMIT / ROLLBACK
+EntityManager ..> DataSource : Hibernate / JDBC (HikariCP)
+DataSource ..> MySQL : connections
+SpringBoot ..> DataSource : initializes pool
+SpringBoot ..> EntityManagerFactory : initializes JPA/Hibernate
+SpringBoot ..> JpaRepository : binds proxies
+EntityManagerFactory ..> DataSource : uses
+EntityManagerFactory ..> EntityManager : creates
+AttachmentDB ..|> DBClass : <<bind>>
+AttachmentDB ..> FileStorage : storageKey reference
+BackupProcess ..> MySQL : snapshot / binlogs
+BackupProcess ..> FileStorage : copies files
+BackupProcess ..> BackupStorage : stores backups
+RecoveryOperator ..> BackupStorage : fetches backup
+RecoveryOperator ..> MySQL : restores / verifies
+RecoveryOperator ..> FileStorage : restores files
+@enduml

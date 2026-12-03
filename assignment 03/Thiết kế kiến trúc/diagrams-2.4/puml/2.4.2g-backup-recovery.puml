@@ -1,0 +1,101 @@
+@startuml
+skinparam dpi 180
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+hide footbox
+<style>
+sequenceDiagram {
+  participant {
+    Padding 10
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  actor {
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  lifeLine {
+    LineColor #2C3E50
+  }
+  arrow {
+    LineColor #2C3E50
+  }
+  note {
+    BackgroundColor #FFFDE7
+    LineColor #795548
+  }
+  group {
+    LineColor #2C3E50
+    BackgroundColor #FFFFFF
+  }
+  groupHeader {
+    BackgroundColor #ECEFF1
+    LineColor #2C3E50
+  }
+}
+</style>
+
+participant ":BackupProcess" as Bkp #E0F2F1
+participant ":MySQL" as SQL #CFD8DC
+participant ":FileStorage" as FS #CFD8DC
+participant ":BackupStorage" as BStore #CFD8DC
+participant ":RecoveryOperator" as Op #FFF9C4
+
+group Scheduled Backup (Independent Schedule)
+  activate Bkp
+  Bkp -> SQL : 1. mysqldump --single-transaction [full backup 02:00 daily]
+  activate SQL
+  SQL --> Bkp : consistentSnapshot
+  deactivate SQL
+  Bkp -> BStore : 1.1. storeFullBackup(snapshot)
+  activate BStore
+  BStore --> Bkp : stored
+  deactivate BStore
+
+  Bkp -> SQL : 2. flush & archive binary logs [<= 15 min]
+  activate SQL
+  SQL --> Bkp : binaryLogs
+  deactivate SQL
+  Bkp -> BStore : 2.1. storeBinaryLogs(binaryLogs)
+  activate BStore
+  BStore --> Bkp : stored
+  deactivate BStore
+
+  Bkp -> FS : 3. copyAttachmentFiles() [<= 24 h]
+  activate FS
+  FS --> Bkp : fileArchive
+  deactivate FS
+  Bkp -> BStore : 3.1. storeFileBackup(fileArchive)
+  activate BStore
+  BStore --> Bkp : stored
+  deactivate BStore
+  deactivate Bkp
+end
+
+group Disaster & Crash Recovery
+  activate Op
+  alt Type 1 Incident: App / Process Failure (Primary Storage Intact, RPO = 0)
+    Op -> SQL : 4a. InnoDB crash recovery check
+    activate SQL
+    SQL --> Op : committedTransactionsIntact
+    deactivate SQL
+    Op -> Op : 4a.1. restartAppAndTriggerFallbackRecovery()
+  else Type 2 Incident: Primary Storage Lost (DB RPO <= 15m, File RPO <= 24h, RTO <= 2h)
+    Op -> BStore : 4b. fetchLatestFullBackupAndBinlogs()
+    activate BStore
+    BStore --> Op : Object (fullBackup + binlogs + fileArchive)
+    deactivate BStore
+    Op -> SQL : 4b.1. restore full backup & replay binary logs
+    activate SQL
+    SQL --> Op : databaseRestored
+    deactivate SQL
+    Op -> FS : 4b.2. restoreFileStorage()
+    activate FS
+    FS --> Op : filesRestored
+    deactivate FS
+  end
+  Op -> Op : 5. reconcileBusinessIntegrityAndAttachmentChecksums()
+  deactivate Op
+end
+@enduml

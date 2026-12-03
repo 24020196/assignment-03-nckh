@@ -1,0 +1,93 @@
+@startuml
+skinparam dpi 180
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+hide footbox
+<style>
+sequenceDiagram {
+  participant {
+    Padding 10
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  actor {
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  lifeLine {
+    LineColor #2C3E50
+  }
+  arrow {
+    LineColor #2C3E50
+  }
+  note {
+    BackgroundColor #FFFDE7
+    LineColor #795548
+  }
+  group {
+    LineColor #2C3E50
+    BackgroundColor #FFFFFF
+  }
+  groupHeader {
+    BackgroundColor #ECEFF1
+    LineColor #2C3E50
+  }
+}
+</style>
+
+participant ":TransactionClient" as Client #FFF9C4
+participant ":TransactionInterceptor" as TxInt #E1F5FE
+participant ":PlatformTransactionManager" as TxMgr #E1F5FE
+participant ":DBClass" as DB #FFF9C4
+participant ":MySQL" as SQL #CFD8DC
+
+Client -> TxInt : 1. intercept() [@Transactional executeOperation()]
+activate Client
+activate TxInt
+TxInt -> TxMgr : 1.1. getTransaction(definition)
+activate TxMgr
+TxMgr -> SQL : 1.1.1. BEGIN
+activate SQL
+SQL --> TxMgr : txStarted
+deactivate SQL
+TxMgr --> TxInt : TransactionStatus
+deactivate TxMgr
+
+TxInt -> DB : 1.2. executeProtectedWork()
+activate DB
+DB -> SQL : 1.2.1. read / SELECT ... FOR UPDATE / write
+activate SQL
+SQL --> DB : result / constraint or deadlock error
+deactivate SQL
+DB --> TxInt : Object (workResult) / exception
+deactivate DB
+
+alt All checks and writes successful
+  TxInt -> TxMgr : 1.3. commit(txStatus)
+  activate TxMgr
+  TxMgr -> SQL : 1.3.1. COMMIT
+  activate SQL
+  SQL --> TxMgr : committed
+  deactivate SQL
+  TxMgr --> TxInt : void (committed)
+  deactivate TxMgr
+else Business error / constraint violation / deadlock
+  TxInt -> TxMgr : 1.3. rollback(txStatus)
+  activate TxMgr
+  TxMgr -> SQL : 1.3.1. ROLLBACK
+  activate SQL
+  SQL --> TxMgr : rolledBack
+  deactivate SQL
+  TxMgr --> TxInt : void (rolledBack)
+  deactivate TxMgr
+end
+
+TxInt --> Client : Object (committed result) / exception
+deactivate TxInt
+
+opt Retryable error (e.g., InnoDB deadlock)
+  Client -> Client : 2. retryInNewTransaction(boundedAttempts)
+end
+deactivate Client
+@enduml

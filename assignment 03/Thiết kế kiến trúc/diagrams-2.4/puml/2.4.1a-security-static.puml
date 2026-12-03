@@ -1,0 +1,110 @@
+@startuml
+skinparam dpi 180
+skinparam shadowing false
+skinparam hideEmptyMembers false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam roundcorner 0
+hide circle
+skinparam class {
+  BackgroundColor #B3E5FC
+  BorderColor #2C3E50
+  ArrowColor #2C3E50
+  BackgroundColor<<role>> #FFF9C4
+  BackgroundColor<<Interface>> #B3E5FC
+  BackgroundColor<<subsystem>> #81D4FA
+  BackgroundColor<<Persistence>> #81D4FA
+  BackgroundColor<<entity>> #B3E5FC
+  BackgroundColor<<DTO>> #B3E5FC
+  BackgroundColor<<boundary>> #81D4FA
+  BackgroundColor<<control>> #81D4FA
+  BackgroundColor<<framework>> #E1F5FE
+  BackgroundColor<<worker>> #E0F2F1
+  BackgroundColor<<database>> #CFD8DC
+  BackgroundColor<<storage>> #CFD8DC
+  BackgroundColor<<external system>> #ECEFF1
+  BackgroundColor<<external service>> #ECEFF1
+}
+skinparam note {
+  BackgroundColor #FFFDE7
+  BorderColor #795548
+}
+
+class SignInForm <<boundary>> {
+  +login() : void
+}
+class SecureClient <<role>> {
+  +requestProtectedOperation() : void
+}
+class AuthenticationManager <<control>> {
+  +login(username : String, password : String) : String
+  +logout(token : String) : void
+  -checkTemporaryLock(username : String, ip : String) : boolean
+  -validateAccessEligibility() : boolean
+}
+class UserAccountManager <<control>> {
+  +lockAccount(accountId : String, reason : String) : void
+  +updateRoles(accountId : String, roles : List<Role>) : void
+}
+class WebSecurity <<role>> {
+  +processRequest(request : HttpRequest) : HttpResponse
+  -establishSecurityContext(context : SessionContext) : void
+  -clearSecurityContext() : void
+}
+class AuthenticationProvider <<Interface>> {
+  +authenticate(authentication : Authentication) : Authentication
+}
+class SessionTokenStore <<framework>> {
+  +createToken(accountId : String, roles : List<Role>) : String
+  +validate(token : String) : SessionContext
+  +revoke(token : String) : void
+  +revokeByAccountId(accountId : String) : void
+}
+class SecuredOperation <<role>> {
+  +execute(resourceId : String) : Object
+  -authorize(context : SessionContext, resourceId : String) : boolean
+  -performBusinessOperation() : Object
+}
+class UserDB <<Persistence>> {
+  +findByUsername(username : String) : Account
+  +saveLoginAttemptState(account : Account) : void
+}
+class IAuditLogSystem <<Interface>> {
+  +recordImmutableLog(event : AuditEvent) : AuditLog
+}
+class Account <<entity>> {
+  -accountId : String
+  -username : String
+  -passwordHash : String
+  -status : AccountStatusEnum
+  -failedLoginAttempts : int
+  -lockedUntil : DateTime
+}
+class AccountRole <<entity>> {
+  -accountId : String
+  -roleId : String
+}
+class Role <<entity>> {
+  -roleId : String
+  -roleName : String
+}
+
+SignInForm ..> AuthenticationManager : HTTPS
+SecureClient ..> WebSecurity : HTTPS
+AuthenticationManager ..> AuthenticationProvider : uses
+AuthenticationProvider ..> UserDB : loads Account & roles (BCrypt)
+AuthenticationManager ..> UserDB : updates lock state
+AuthenticationManager ..> SessionTokenStore : creates / revokes
+AuthenticationManager ..> IAuditLogSystem : logs
+UserAccountManager ..> SessionTokenStore : revokeByAccountId
+UserAccountManager ..> UserDB : updates
+WebSecurity ..> SessionTokenStore : validate
+WebSecurity ..> SecuredOperation : invokes
+WebSecurity ..> IAuditLogSystem : logs
+SecuredOperation ..> IAuditLogSystem : logs
+UserDB ..> Account : manages
+Account "1" -- "0..*" AccountRole : has
+AccountRole "0..*" -- "1" Role : assigns
+note bottom of AccountRole : UNIQUE(accountId, roleId)
+@enduml

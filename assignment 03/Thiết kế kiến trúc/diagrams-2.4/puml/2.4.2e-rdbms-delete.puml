@@ -1,0 +1,135 @@
+@startuml
+skinparam dpi 180
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+hide footbox
+<style>
+sequenceDiagram {
+  participant {
+    Padding 10
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  actor {
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  lifeLine {
+    LineColor #2C3E50
+  }
+  arrow {
+    LineColor #2C3E50
+  }
+  note {
+    BackgroundColor #FFFDE7
+    LineColor #795548
+  }
+  group {
+    LineColor #2C3E50
+    BackgroundColor #FFFFFF
+  }
+  groupHeader {
+    BackgroundColor #ECEFF1
+    LineColor #2C3E50
+  }
+}
+</style>
+
+participant ":PersistencyClient" as Client #FFF9C4
+participant ":TransactionInterceptor" as TxInt #E1F5FE
+participant ":PlatformTransactionManager" as TxMgr #E1F5FE
+participant ":DBClass" as DB #FFF9C4
+participant ":JpaRepository" as Repo #E1F5FE
+participant ":EntityManager" as EM #E1F5FE
+participant ":DataSource" as DS #E1F5FE
+participant ":MySQL" as SQL #CFD8DC
+
+activate Client
+note right of Client : Verify access & retention policy\n(AuditLog / protected academic data cannot be physically deleted)
+alt Physical deletion permitted (non-protected data)
+  Client -> TxInt : 1. interceptTransactional() [@Transactional delete(entity)]
+  activate TxInt
+  TxInt -> TxMgr : 1.1. getTransaction(def)
+  activate TxMgr
+  TxMgr -> DS : 1.1.1. getConnection() / BEGIN
+  activate DS
+  DS -> SQL : BEGIN
+  activate SQL
+  SQL --> DS : txStarted
+  deactivate SQL
+  DS --> TxMgr : connectionBound
+  deactivate DS
+  TxMgr --> TxInt : TransactionStatus
+  deactivate TxMgr
+
+  TxInt -> DB : 1.2. delete(entity)
+  activate DB
+  DB -> Repo : 1.2.1. delete(entity)
+  activate Repo
+  Repo -> EM : 1.2.1.1. remove(entity)
+  activate EM
+  EM --> Repo : deletionScheduled
+  deactivate EM
+  Repo --> DB : scheduled
+  deactivate Repo
+  DB --> TxInt : void / exception
+  deactivate DB
+
+  alt Operation successful
+    TxInt -> TxMgr : 1.3. commit(status)
+    activate TxMgr
+    TxMgr -> EM : 1.3.1. flush()
+    activate EM
+    EM -> DS : 1.3.1.1. getConnection() [execute SQL via HikariCP]
+    activate DS
+    DS -> SQL : DELETE (via Hibernate / JDBC)
+    activate SQL
+    SQL --> DS : SQL result / FK violation
+    deactivate SQL
+    DS --> EM : Connection (result / exception)
+    deactivate DS
+    EM --> TxMgr : void (flushed) / exception
+    deactivate EM
+    alt Flush successful
+      TxMgr -> DS : 1.3.2. getConnection() [COMMIT]
+      activate DS
+      DS -> SQL : COMMIT
+      activate SQL
+      SQL --> DS : committed
+      deactivate SQL
+      DS --> TxMgr : Connection (committed)
+      deactivate DS
+    else Flush fails
+      TxMgr -> DS : 1.3.2. getConnection() [ROLLBACK]
+      activate DS
+      DS -> SQL : ROLLBACK
+      activate SQL
+      SQL --> DS : rolledBack
+      deactivate SQL
+      DS --> TxMgr : Connection (rolledBack)
+      deactivate DS
+    end
+    TxMgr --> TxInt : void (committed) / exception
+    deactivate TxMgr
+  else Operation fails
+    TxInt -> TxMgr : 1.3. rollback(status)
+    activate TxMgr
+    TxMgr -> DS : 1.3.1. getConnection() [ROLLBACK]
+    activate DS
+    DS -> SQL : ROLLBACK
+    activate SQL
+    SQL --> DS : rolledBack
+    deactivate SQL
+    DS --> TxMgr : Connection (rolledBack)
+    deactivate DS
+    TxMgr --> TxInt : void (rolledBack)
+    deactivate TxMgr
+  end
+  TxInt --> Client : Object (confirmed deletion after COMMIT) / exception
+  deactivate TxInt
+else Protected academic / AuditLog data
+  note right of Client : Reject physical deletion or apply soft state transition
+end
+deactivate Client
+@enduml

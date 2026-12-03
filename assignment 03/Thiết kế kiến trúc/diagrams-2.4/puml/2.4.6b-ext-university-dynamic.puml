@@ -1,0 +1,66 @@
+@startuml
+skinparam dpi 180
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+hide footbox
+<style>
+sequenceDiagram {
+  participant {
+    Padding 10
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  actor {
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  lifeLine {
+    LineColor #2C3E50
+  }
+  arrow {
+    LineColor #2C3E50
+  }
+  note {
+    BackgroundColor #FFFDE7
+    LineColor #795548
+  }
+  group {
+    LineColor #2C3E50
+    BackgroundColor #FFFFFF
+  }
+  groupHeader {
+    BackgroundColor #ECEFF1
+    LineColor #2C3E50
+  }
+}
+</style>
+
+participant "prof : UniversityClient" as ProfMgr #FFF9C4
+participant ":UniversityDBSystem" as UniSys #81D4FA
+participant ":UniversityAPI" as UniAPI #ECEFF1
+participant ":UserDB" as UDB #81D4FA
+
+note over ProfMgr : prof = StudentProfileManager (UC 2.3)
+
+group Student Academic Profile Synchronization (Read-Only REST/HTTPS)
+  activate ProfMgr
+  ProfMgr -> UniSys : 1. syncStudentAcademicInfo(studentCode) [via IUniversityDBSystem]
+  activate UniSys
+  UniSys -> UniAPI : 1.1. GET /students/{studentCode}/academic [Spring RestClient, read-only]
+  activate UniAPI
+  UniAPI --> UniSys : academicJSON / timeout or 404
+  deactivate UniAPI
+  UniSys --> ProfMgr : StudentProfile(GPA, CPA, class) / error
+  deactivate UniSys
+  alt Valid academic data returned
+    ProfMgr -> UDB : 1.2. updateReadOnlyAcademicFields(profile) [local TX - see 2.4.3]
+    activate UDB
+    UDB --> ProfMgr : void (committed)
+    deactivate UDB
+  else Timeout / not found / invalid payload
+    note over ProfMgr : Keep existing local profile and report error
+  end
+  deactivate ProfMgr
+end
+@enduml

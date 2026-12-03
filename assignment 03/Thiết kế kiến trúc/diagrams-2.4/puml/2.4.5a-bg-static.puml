@@ -1,0 +1,105 @@
+@startuml
+skinparam dpi 140
+skinparam shadowing false
+skinparam hideEmptyMembers false
+skinparam classAttributeIconSize 0
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam roundcorner 0
+hide circle
+skinparam class {
+  BackgroundColor #B3E5FC
+  BorderColor #2C3E50
+  ArrowColor #2C3E50
+  BackgroundColor<<role>> #FFF9C4
+  BackgroundColor<<Interface>> #B3E5FC
+  BackgroundColor<<subsystem>> #81D4FA
+  BackgroundColor<<Persistence>> #81D4FA
+  BackgroundColor<<entity>> #B3E5FC
+  BackgroundColor<<DTO>> #B3E5FC
+  BackgroundColor<<boundary>> #81D4FA
+  BackgroundColor<<control>> #81D4FA
+  BackgroundColor<<framework>> #E1F5FE
+  BackgroundColor<<worker>> #E0F2F1
+  BackgroundColor<<database>> #CFD8DC
+  BackgroundColor<<storage>> #CFD8DC
+  BackgroundColor<<external system>> #ECEFF1
+  BackgroundColor<<external service>> #ECEFF1
+}
+skinparam note {
+  BackgroundColor #FFFDE7
+  BorderColor #795548
+}
+
+class JobClient <<role>> {
+  +scheduleOrUpdateWork() : void
+}
+class SpringBoot <<framework>> {
+  +onStartup() : void
+}
+class IBackgroundJobSchedulerSystem <<Interface>> {
+  +schedulePhaseGateJobs(period : ResearchPeriod) : void
+  +scheduleShiftJobs(shift : RegistrationShift) : void
+  +scheduleAppointmentReminder(appointment : Appointment) : void
+  +cancelAppointmentReminder(appointment : Appointment) : void
+  +scheduleReportDeadlineJob(period : ResearchPeriod) : void
+  +executeFallbackRecovery() : void
+}
+class BackgroundJobSchedulerSystem <<subsystem>> {
+  +schedulePhaseGateJobs(period : ResearchPeriod) : void
+  +scheduleShiftJobs(shift : RegistrationShift) : void
+  +scheduleAppointmentReminder(appointment : Appointment) : void
+  +cancelAppointmentReminder(appointment : Appointment) : void
+  +scheduleReportDeadlineJob(period : ResearchPeriod) : void
+  +executeFallbackRecovery() : void
+  -markOverdueReports(periodId : String) : void
+}
+class ScheduledJob <<entity>> {
+  -jobId : String
+  -jobType : String
+  -targetId : String
+  -scheduledAt : DateTime
+  -status : String
+  -retryCount : int
+  -nextRetryAt : DateTime
+  -scheduleVersion : int
+  +persist(jobType : String, targetId : String, scheduledAt : DateTime, ver : int) : void
+  +resetInterruptedOrMissedDueJobs() : List<ScheduledJob>
+  +findDueJobs(now : DateTime) : List<ScheduledJob>
+  +atomicClaim(transition : String) : boolean
+  +updateStatus(status : String) : void
+  +saveRetryState(retryCount : int, nextRetryAt : DateTime) : void
+}
+class TaskScheduler <<framework>> {
+  +pollDueJobs() : void
+}
+class ScheduledJobHandler <<role>> {
+  +execute(job : ScheduledJob) : void
+  -verifyTargetStateAndVersion(job : ScheduledJob) : boolean
+  -applyBusinessStateChange(job : ScheduledJob) : void
+}
+class INotificationSystem <<Interface>> {
+  +sendUserNotification(recipient : Account, n : Notification) : void
+  +broadcastNotification(recipients : List<Account>, n : Notification) : void
+}
+class IFacultyManagementSystem <<Interface>> {
+  +exportApprovedTopicsAndGroups(shift : RegistrationShift, topics : List<ResearchTopic>) : String
+}
+class IAuditLogSystem <<Interface>> {
+  +recordImmutableLog(event : AuditEvent) : AuditLog
+}
+
+JobClient ..> IBackgroundJobSchedulerSystem : uses
+SpringBoot ..> IBackgroundJobSchedulerSystem : executeFallbackRecovery()
+BackgroundJobSchedulerSystem ..|> IBackgroundJobSchedulerSystem
+BackgroundJobSchedulerSystem ..> ScheduledJob : persists via JPA
+TaskScheduler ..> ScheduledJob : queries due jobs
+TaskScheduler ..> ScheduledJobHandler : dispatches to AsyncWorkerThread
+ScheduledJobHandler ..> ScheduledJob : atomic claim / update
+ScheduledJobHandler ..> INotificationSystem : sends notifications
+ScheduledJobHandler ..> IFacultyManagementSystem : triggers Faculty sync
+ScheduledJobHandler ..> IAuditLogSystem : logs state changes
+INotificationSystem -[hidden]down- IFacultyManagementSystem
+IFacultyManagementSystem -[hidden]down- IAuditLogSystem
+note right of ScheduledJobHandler : Shared services in Business Services layer;\nnever calls back up to Application Managers
+@enduml

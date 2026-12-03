@@ -1,0 +1,70 @@
+@startuml
+skinparam dpi 180
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+hide footbox
+<style>
+sequenceDiagram {
+  participant {
+    Padding 10
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  actor {
+    BackgroundColor #B3E5FC
+    LineColor #2C3E50
+  }
+  lifeLine {
+    LineColor #2C3E50
+  }
+  arrow {
+    LineColor #2C3E50
+  }
+  note {
+    BackgroundColor #FFFDE7
+    LineColor #795548
+  }
+  group {
+    LineColor #2C3E50
+    BackgroundColor #FFFFFF
+  }
+  groupHeader {
+    BackgroundColor #ECEFF1
+    LineColor #2C3E50
+  }
+}
+</style>
+
+participant ":SpringBoot" as Boot #E1F5FE
+participant ":DataSource" as DS #E1F5FE
+participant ":EntityManagerFactory" as EMF #E1F5FE
+participant ":JpaRepository" as Repo #E1F5FE
+
+activate Boot
+Boot -> DS : 1. initializeConnectionPool(config) [HikariCP]
+activate DS
+DS --> Boot : DataSource ready
+deactivate DS
+
+Boot -> EMF : 2. initializeJpaAndHibernate(dataSource)
+activate EMF
+EMF -> DS : 2.1. getConnection() [verify pool]
+activate DS
+DS --> EMF : connectionOk
+deactivate DS
+EMF --> Boot : EntityManagerFactory ready
+deactivate EMF
+
+Boot -> Repo : 3. bindRepositoryProxies(emf)
+activate Repo
+Repo -> EMF : 3.1. createEntityManager() [bind persistence]
+activate EMF
+EMF --> Repo : EntityManager (bound)
+deactivate EMF
+Repo --> Boot : repositoriesReady
+deactivate Repo
+
+Boot -> Boot : 4. initializePersistence() complete
+deactivate Boot
+@enduml

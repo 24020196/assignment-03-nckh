@@ -22,48 +22,258 @@ Kiểm kê đối chiếu tự động và rà soát thủ công xác nhận dan
 - **6 Tiến trình & 3 Nhóm luồng:** `ClientBrowserProcess`, `AdminBrowserProcess`, `ApplicationServerProcess` (`HttpRequestThread` `1..*`, `TaskSchedulerThread` `0..*`, `AsyncWorkerThread` `0..*`), `MySQLServerProcess`, `ClamAVProcess`, `BackupProcess`.
 - **Chỉ tiêu NFR & Chính sách Sao lưu / Phục hồi:** Thống nhất mốc khóa tài khoản `30 phút` (`R-02`), hạn phúc khảo `07 ngày làm việc`, nhắc hẹn `30 phút`, đóng/mở cổng `≤ 01 phút`, đồng bộ Khoa `≤ 05 phút`, dung lượng tệp `5 MB` (CV) / `50 MB` (loại khác) theo `Supplementary Spec` v2.0, lưu `AuditLog ≥ 24 tháng`, `RPO = 0` (Loại 1), CSDL `RPO ≤ 15 phút` & Tệp `RPO ≤ 24 giờ` (Loại 2), `RTO ≤ 02 giờ`.
 
-### 1.2. Tổng hợp các Nhóm Sai sót & Mâu thuẫn phát hiện trước khi sửa (`C-01` → `C-14`)
+### 1.2. Tổng hợp 14 Nhóm Sai sót & Mâu thuẫn phát hiện (`C-01` → `C-14`)
 
 | Mã | Mức độ | Tài liệu bị ảnh hưởng | Mô tả sai sót / mâu thuẫn ánh xạ | Trạng thái |
 | :---: | :---: | :--- | :--- | :---: |
-| **C-01** | **Nghiêm trọng** | **RT** (Mục `2.1.1` Hình `2.1` & Mục `2.1.2`) | Vi phạm quyết định `R-01`: Mục 2.1 văn bản và Hình 2.1 vẫn mô tả đăng nhập gọi `AuthenticationProvider → University REST mock` và `AuthenticationManager → IUniversityDBSystem` để lấy định danh & khởi tạo tài khoản lần đầu, mâu thuẫn trực tiếp với `DE 2.1.2`, `DE Hình 2.1.1`, `DE Bảng 3.3`, `DM 2.4.1`, `DM Hình 2.4.1b` và `DM Hình 5.1`. | **Đã sửa (Text + Ảnh)** |
-| **C-02** | **Nghiêm trọng** | **DM** (Mục `2.4.1`, Hình `2.4.1a`) | Hình `2.4.1a` (`image11.png`) vẫn là sơ đồ Visual Paradigm cũ trước `R-01` (còn `IUniversityDBSystem.getAccountIdentity`, `AccountIdentityDTO`, `UserDB.createAccount`, thiếu `passwordHash`, `AccountStatusEnum`, `saveLoginAttemptState`), mâu thuẫn ngay với văn bản `2.4.1` và Hình `2.4.1b` bên dưới. | **Đã sửa (Thay ảnh chuẩn 4 cấp độ)** |
-| **C-03** | **Cao** | **DM** (Bảng `2.3`, Mục `2.4.2`, `2.4.6`, `4.1`, `5.1`) | Còn 5 vị trí tàn dư trước `R-01`: `AccountIdentityDTO` ở Bảng `2.3` và Mục `2.4.2`; cụm *"và định danh"* ở `2.4.6` & `4.1`; mô tả `University DB System Node` ở `5.1` vẫn ghi *"cung cấp dịch vụ xác thực, thông tin định danh"* (trái ngược với Hình `5.1` ngay bên dưới chỉ ghi `Read-only data`). | **Đã sửa** |
-| **C-04** | **Cao** | **RT** (Hình `2.15` & Hình `2.19`) | Cả Hình `2.15` (`RegistrationShiftManagementForm`) và Hình `2.19` (`UserAccountManagementForm`) đều vẽ nhầm tiến trình sở hữu là `ClientBrowserProcess`, mâu thuẫn với văn bản `2.15.2`/`2.19.2`, RT Bảng `3.2` và DM Bảng `4.2` (`AdminBrowserProcess`). | **Đã sửa (Ảnh)** |
-| **C-05** | **Cao** | **RT** (Hình `3.1`) | Hình `3.1` (`Tổng quan tiến trình và luồng`) thiếu mũi tên `TaskSchedulerThread --dispatches--> AsyncWorkerThread` so với `DM Hình 4.1` (khớp comment mở của Hoàng Xuân Lực trên Drive). | **Đã sửa (Thay ảnh đồng bộ DM 4.1)** |
-| **C-06** | **Cao** | **RT** (Mục `1.2` & `1.3`) | Mục `1.2` còn nhắc cơ chế cũ *"hàng đợi bất đồng bộ (Message Queue), cơ chế bộ đệm truy vấn"* (trái với kiến trúc `OutboxEvent`/`ScheduledJob`/`FacultySyncTask` trên MySQL và chính RT `2.2.2`/`2.7.2` khẳng định không dùng `TopicCache`). Mục `1.3` bị đứt chữ/nhảy vị trí 3 mốc NFR (`trong vòng )`, `tối đa ), đặt 50MB và`, `trong vòng  sau`). | **Đã sửa** |
-| **C-07** | **Trung bình** | **RT** (17/19 hình lát cắt UC `2.2`, `2.4`–`2.19`) | 17 biểu đồ tiến trình Mục 2 ghi sai chính tả nhãn kết nối CSDL thành **`JDBC (qua JBA)`** thay vì **`JDBC (qua JPA)`** (chỉ Hình `2.1` và `2.3` ghi đúng `JPA`). | **Đã sửa (17 ảnh)** |
-| **C-08** | **Trung bình** | **DE** (Bảng `3.2` & Bảng `6.4`) | Bảng `3.2` dòng `FacultySyncTask` & `ScheduledJob` ghi tên gói rút gọn `Business Services::FacultyManagement` và `Business Services::BackgroundJobScheduler` (thiếu hậu tố `System` so với Bảng `4.1`, Hình `6.1` và DM `3.2.2`). Bảng `6.4` ghi `Audit Log System` (dư khoảng trắng). | **Đã sửa** |
-| **C-09** | **Trung bình** | **DM** (Mục `4.2` — Bảng `T11`, `T14`) | Bảng `Thành phần hỗ trợ cơ chế` (`T14`) bị **trùng 2 dòng** ở cuối (`AuthenticationProvider` đã có tại dòng 1; `FacultySyncWorker` đã có tại dòng 7). Bảng `Subsystem` (`T11`) có lỗi gõ `HttpRequestThread, / đối soát tệp nền khi cần`. Tên `TaskScheduler` chưa đồng nhất `Spring TaskScheduler` như RT. | **Đã sửa** |
-| **C-10** | **Trung bình** | **DM** (Mục `2.4.1`–`2.4.6`, `1.1`, `2.2`, `2.3`, `2.4.2`) | Còn 5 cụm placeholder soạn thảo `(Chèn Hình 2.4.5a/b, 2.4.6a/b)` (đánh trùng `2.4.6b` cho cả 2 kịch bản); thiếu 12 dòng chú thích `Hình 2.4.x:` bên dưới sơ đồ; ảnh `2.4.6a` dính liền đoạn văn trên cùng paragraph; 2 tiêu đề phụ `2.4.3` viết thuần tiếng Anh (`Dynamic View:...`); Mục `2.4.2` sót *"minh chứng khiếu nại điểm"* (`R-03`); Bảng `2.3` sót `Secure File Storage` và `Transaction Isolation`; lỗi dấu câu (`Khung nhìn Logic)`, `Tính nhất quán / –`). | **Đã sửa** |
-| **C-11** | **Trung bình** | **RT** (Mục `3.1.2`, `3.3.2`–`3.3.6`) | Thiếu chú thích văn bản `Hình 3.2`–`3.6` dưới các hình Mục 3; Hình `3.3.6` đánh nhảy số thành `Hình 3.7. Vòng đời BackupProcess` ngay sau `Hình 3.5` (vì Mục `3.3.5` không có hình). | **Đã sửa (Ảnh + Caption)** |
-| **C-12** | **Thấp** | **DE** (Mục `1.4`, `2.3.2`, `2.4.1`, `6.4`) | Mục `2.3.2` còn sót mã review nội bộ `"Theo E08,"`; Mục `1.4` thiếu mục tham chiếu `[8]` tới `Tài liệu xác định các cơ chế thiết kế` dù Mục `2.1.2` và `6.4` trích dẫn trực tiếp; lỗi gõ `2.4.1.Biểu đồ` và `theo vai trò..`. | **Đã sửa** |
-| **C-13** | **Trung bình** | **DE** & **DM** (Cấu trúc nhiều Tab Google Docs) | Khi xuất `.docx`, cả DE và DM dính thêm Tab 2/Tab 3 là tài liệu ôn tập lý thuyết cá nhân (riêng Tab 3 của DM còn chứa nội dung cũ đã lỗi thời: `5 *DB`, `4 gói Middleware`, `xác thực qua REST API giả lập của Trường`). | **Đã sửa (Tách sạch chỉ giữ Tab 1)** |
-| **C-14** | **Thấp (Ghi nhận nguồn `.vpp`)** | **DE** (Hình `2.6.1`, `2.2.1`, `2.3.1`) & **RT** (Hình `2.5`, `3.1.2`) | Các điểm thẩm mỹ/ký pháp nhẹ trên file nguồn Visual Paradigm (xem Mục 4 bên dưới): `AuditLogSystem` dùng `<<subsystem>>` thay vì `<<subsystem proxy>>` ở DE Hình `2.6.1`; RT Hình `2.5` thiếu nhãn `(from ...)` trên 2 hộp; RT Hình `3.1.2` ghi `HTTPS` thay vì `HTTPS / SSE` cho `AdminBrowserProcess`. | **Ghi nhận cho file nguồn `.vpp`** |
+| **C-01** | **Nghiêm trọng** | **RT** (Mục `2.1.1` Hình `2.1` & Mục `2.1.2`) | Vi phạm quyết định `R-01`: Mục 2.1 văn bản và Hình 2.1 vẫn mô tả đăng nhập gọi `AuthenticationProvider → University REST mock` và `AuthenticationManager → IUniversityDBSystem` để lấy định danh & khởi tạo tài khoản lần đầu. | **Đã sửa (Text + Ảnh)** |
+| **C-02** | **Nghiêm trọng** | **DM** (Mục `2.4.1`, Hình `2.4.1a`) | Hình `2.4.1a` vẫn là sơ đồ Visual Paradigm cũ trước `R-01` (còn `IUniversityDBSystem.getAccountIdentity`, `AccountIdentityDTO`, `UserDB.createAccount`, thiếu `passwordHash`, `AccountStatusEnum`, `saveLoginAttemptState`). | **Đã sửa (Thay ảnh chuẩn 4 cấp độ)** |
+| **C-03** | **Cao** | **DM** (Bảng `2.3`, Mục `2.4.2`, `2.4.6`, `4.1`, `5.1`) | Còn 5 vị trí tàn dư trước `R-01`: `AccountIdentityDTO` ở Bảng `2.3` và Mục `2.4.2`; cụm *"và định danh"* / *"định danh/học vụ"* ở `2.4.6` & `4.1`; mô tả `University DB System Node` ở `5.1` vẫn ghi *"cung cấp dịch vụ xác thực, thông tin định danh"*. | **Đã sửa** |
+| **C-04** | **Cao** | **RT** (Hình `2.15` & Hình `2.19`) | Hình `2.15` (`RegistrationShiftManagementForm`) và Hình `2.19` (`UserAccountManagementForm`) vẽ nhầm tiến trình `ClientBrowserProcess` thay vì `AdminBrowserProcess`. | **Đã sửa (Ảnh)** |
+| **C-05** | **Cao** | **RT** (Hình `3.1`) | Hình `3.1` thiếu mũi tên `TaskSchedulerThread --dispatches--> AsyncWorkerThread` so với `DM Hình 4.1` (khớp comment mở của Hoàng Xuân Lực). | **Đã sửa (Thay ảnh đồng bộ DM 4.1)** |
+| **C-06** | **Cao** | **RT** (Mục `1.2` & `1.3`) | Mục `1.2` còn nhắc `hàng đợi bất đồng bộ (Message Queue), cơ chế bộ đệm truy vấn`. Mục `1.3` bị đứt chữ/nhảy vị trí 3 mốc NFR (`trong vòng )`, `tối đa ), đặt 50MB và`, `trong vòng  sau`). | **Đã sửa** |
+| **C-07** | **Trung bình** | **RT** (17/19 hình lát cắt UC `2.2`, `2.4`–`2.19`) | 17 biểu đồ tiến trình Mục 2 ghi sai chính tả nhãn kết nối CSDL thành **`JDBC (qua JBA)`** thay vì **`JDBC (qua JPA)`**. | **Đã sửa (17 ảnh)** |
+| **C-08** | **Trung bình** | **DE** (Bảng `3.2` & Bảng `6.4`) | Bảng `3.2` ghi `Business Services::FacultyManagement` và `Business Services::BackgroundJobScheduler` (thiếu `System`). Bảng `6.4` ghi `Audit Log System` (dư khoảng trắng). | **Đã sửa** |
+| **C-09** | **Trung bình** | **DM** (Mục `4.2` — Bảng Thành phần hỗ trợ cơ chế `T14`) | Bảng `T14` bị **trùng 2 dòng** ở cuối (`AuthenticationProvider` và `FacultySyncWorker`); tên `TaskScheduler` chưa đồng nhất `Spring TaskScheduler`; dấu `:` ở `ApplicationServerProcess:`. | **Đã sửa** |
+| **C-10** | **Trung bình** | **DM** (Mục `1.1`, Bảng `2.3`, Mục `2.4.1`–`2.4.6`) | Dư `)` ở `Khung nhìn Logic)`; Bảng `2.3` sót `Secure File Storage` & `Transaction Isolation`; Mục `2.4.2` sót *"minh chứng khiếu nại điểm"* (`R-03`); còn 5 cụm `(Chèn Hình 2.4.5a/b, 2.4.6a/b)`; 2 tiêu đề phụ `2.4.3` bằng tiếng Anh; thiếu 12 dòng chú thích `Hình 2.4.x:`; ảnh `2.4.6a` dính liền văn bản. | **Đã sửa** |
+| **C-11** | **Trung bình** | **RT** (Mục `3.1.2`, `3.3.2`–`3.3.6`) | Thiếu chú thích văn bản `Hình 3.2`–`3.6` dưới các hình Mục 3; ảnh `3.3.6` đánh nhảy số thành `Hình 3.7. Vòng đời BackupProcess` ngay sau `Hình 3.5`. | **Đã sửa (Ảnh + Caption)** |
+| **C-12** | **Thấp** | **DE** (Mục `1.4`, `2.3.2`, `2.4.1`, `6.4`) | Mục `2.3.2` còn sót mã review nội bộ `"Theo E08,"`; Mục `1.4` thiếu TLTK `[8]`; lỗi gõ `2.4.1.Biểu đồ` và `theo vai trò..`. | **Đã sửa** |
+| **C-13** | **Trung bình** | **DE** & **DM** (Cấu trúc nhiều Tab Google Docs) | Khi xuất `.docx`, DE dính thêm Tab 2 ôn tập lý thuyết và DM dính thêm Tab 2–3 ghi chú ôn tập lỗi thời (`5 *DB`, `4 gói Middleware`, `REST API giả lập của Trường`). | **Đã sửa (Chỉ giữ Tab 1)** |
+| **C-14** | **Thấp** | **DE** (`2.6.1`, `2.2.1`, `2.3.1`) & **RT** (`2.5`, `3.1.2`) | Điểm thẩm mỹ/ký pháp nhẹ trên nguồn `.vpp` (xem Mục 4). | **Ghi nhận cho nguồn `.vpp`** |
 
 ---
 
-## 2. Nhật ký chi tiết Toàn bộ Thay đổi đã Thực hiện (Applied Changes)
+## 2. Chi tiết Nguyên văn Lỗi TRƯỚC & SAU khi Sửa (Kèm từ khóa tìm `Ctrl+F`)
 
-| Thời gian | Tên file/tài liệu bị tác động | Nội dung trước khi sửa | Nội dung sau khi sửa | Lý do thay đổi |
-| :--- | :--- | :--- | :--- | :--- |
-| 2026-12-04 03:19 (UTC-08:00) / 2026-12-04 18:19 (UTC+07:00) | `Tài liệu mô tả kiến trúc thực thi (v1.2 - Đồng bộ ánh xạ).docx` — **Bảng Lịch sử sửa đổi** (Drive ID: `1dEnp8xMPGRsATcJXcsGL-lKqHGMVmhze`) | Phiên bản mới nhất là `1.1` (`01/12/2026`), các dòng `01–02/12/2026` để trống cột lý do và phiên bản. | Bổ sung dòng `Nhóm 1 (Rà soát ánh xạ)` \| `04/12/2026` \| `Đồng bộ ánh xạ với Tài liệu Phần tử & Cơ chế thiết kế (R-01 Mục 2.1 & Hình 2.1; sửa 17 hình JBA→JPA; sửa Hình 2.15/2.19 sang AdminBrowserProcess; bổ sung mũi tên dispatches Hình 3.1; sửa số liệu NFR Mục 1.3, Mục 1.2 & đánh số Hình 3.2–3.6)` \| `1.2`. | Ghi nhận dấu vết phiên bản đồng bộ ánh xạ cho tài liệu Kiến trúc thực thi. |
-| 2026-12-04 03:19 (UTC-08:00) / 2026-12-04 18:19 (UTC+07:00) | `Tài liệu mô tả kiến trúc thực thi (v1.2 - Đồng bộ ánh xạ).docx` — **Mục 1.2** | `chuyển tiếp tin nhắn qua hàng đợi bất đồng bộ (Message Queue), cơ chế bộ đệm truy vấn và đồng bộ hóa giao dịch nguyên tử.` | `xử lý công việc bất đồng bộ lưu bền vững trên CSDL (OutboxEvent, FacultySyncTask, ScheduledJob), kênh đẩy thời gian thực SSE và đồng bộ hóa giao dịch nguyên tử.` | **C-06:** Loại bỏ mô tả cũ về Message Queue và bộ đệm truy vấn (`TopicCache`), khớp DE `2.2.2`/`2.3.2`, DM `2.4.4`–`2.4.6` và RT `2.2.2`/`2.7.2`. |
-| 2026-12-04 03:19 (UTC-08:00) / 2026-12-04 18:19 (UTC+07:00) | `Tài liệu mô tả kiến trúc thực thi (v1.2 - Đồng bộ ánh xạ).docx` — **Mục 1.3** | `trong vòng ), ... tệp tải lên tối đa ), đặt 50MB và nhắc lịch hẹn ... trong vòng  sau khi đóng ca đăng ký.` | `trong vòng 01 phút), ... tệp tải lên tối đa 50MB), đặt và nhắc lịch hẹn ... trong vòng 05 phút sau khi đóng ca đăng ký.` | **C-06:** Khôi phục 3 chỉ số NFR bị rớt/nhảy chữ theo `Supplementary Specification` (`01-REQUIREMENTS-NFR-GLOSSARY.md`). |
-| 2026-12-04 03:19 (UTC-08:00) / 2026-12-04 18:19 (UTC+07:00) | `Tài liệu mô tả kiến trúc thực thi (v1.2 - Đồng bộ ánh xạ).docx` — **Mục 2.1.1 (Hình 2.1, `word/media/image14.png`) & Mục 2.1.2** | Hình `2.1` vẽ `AuthenticationManager` → `UniversityDBSystem` → `University REST mock` và `AuthenticationProvider` → `University REST mock`. Text `2.1.2` ghi xác thực qua `REST API giả lập Nhà trường`, khởi tạo `Account`/`AccountRole` lần đầu và `UniversityDBSystem` cấp dữ liệu định danh. | Dựng lại Hình `2.1` (`890×455`, cập nhật `<wp:extent>` đúng tỷ lệ): gỡ `UniversityDBSystem` & `University REST mock`, thay bằng `<<Persistence>> UserDB` với `AuthenticationProvider --BCrypt--> UserDB` và `AuthenticationManager --trạng thái khóa--> UserDB`. Cập nhật text `2.1.2` xác thực nội bộ hoàn toàn trên `UserDB` (`BCrypt`), không gọi `IUniversityDBSystem`. | **C-01:** Đồng bộ triệt để với quyết định `R-01`, `DE Mục 2.1.2`, `DE Hình 2.1.1`, `DM Mục 2.4.1` & `DM Hình 2.4.1b`. |
-| 2026-12-04 03:19 (UTC-08:00) / 2026-12-04 18:19 (UTC+07:00) | `Tài liệu mô tả kiến trúc thực thi (v1.2 - Đồng bộ ánh xạ).docx` — **Mục 2.2–2.19 (17 hình lát cắt UC)** | 17 hình (`2.2`, `2.4`, `2.5`, `2.6`, `2.7`, `2.8`, `2.9`, `2.10`, `2.11`, `2.12`, `2.13`, `2.14`, `2.15`, `2.16`, `2.17`, `2.18`, `2.19`) ghi sai nhãn kết nối `JDBC (qua JBA)`. | Chuẩn hóa toàn bộ 17 hình thành `JDBC (qua JPA)` (khớp Hình `2.1`, `2.3` và toàn bộ văn bản). | **C-07:** Sửa lỗi chính tả hàng loạt trên 17 sơ đồ lát cắt ca sử dụng. |
-| 2026-12-04 03:19 (UTC-08:00) / 2026-12-04 18:19 (UTC+07:00) | `Tài liệu mô tả kiến trúc thực thi (v1.2 - Đồng bộ ánh xạ).docx` — **Hình 2.15 (`image4.png`) & Hình 2.19 (`image2.png`)** | Vẽ hộp tiến trình bên trái là `<<process>> ClientBrowserProcess` sở hữu `RegistrationShiftManagementForm` và `UserAccountManagementForm`. | Cập nhật cả hai hình sang `<<process>> AdminBrowserProcess`. | **C-04:** Khớp 100% với văn bản `2.15.2`/`2.19.2`, RT Bảng `T03` và DM Bảng `T09`. |
-| 2026-12-04 03:19 (UTC-08:00) / 2026-12-04 18:19 (UTC+07:00) | `Tài liệu mô tả kiến trúc thực thi (v1.2 - Đồng bộ ánh xạ).docx` — **Hình 3.1 (`image24.png`)** | Thiếu mũi tên `dispatches` giữa `TaskSchedulerThread` và `AsyncWorkerThread`. | Thay bằng phiên bản đồng bộ từ `DM Hình 4.1` (`913×448`) có đầy đủ mũi tên `TaskSchedulerThread --dispatches--> AsyncWorkerThread`. | **C-05:** Đồng bộ hoàn toàn với `DM Hình 4.1` và giải quyết comment mở của Hoàng Xuân Lực. |
-| 2026-12-04 03:19 (UTC-08:00) / 2026-12-04 18:19 (UTC+07:00) | `Tài liệu mô tả kiến trúc thực thi (v1.2 - Đồng bộ ánh xạ).docx` — **Mục 3.1.2, 3.3.2–3.3.6 & Hình 3.6 (`image9.png`)** | Thiếu dòng chú thích `Hình 3.2`–`3.6` bằng văn bản; ảnh `image9.png` đánh nhảy số thành `Hình 3.7. Vòng đời BackupProcess`. | Sửa tiêu đề trong ảnh `image9.png` thành `Hình 3.6. Vòng đời BackupProcess`; bổ sung 5 dòng chú thích chuẩn `Hình 3.2:` → `Hình 3.6:` ngay dưới các sơ đồ Mục 3. | **C-11:** Xóa khoảng nhảy số hình và đảm bảo 100% sơ đồ có đánh số/chú thích chuẩn. |
-| 2026-12-04 03:19 (UTC-08:00) / 2026-12-04 18:19 (UTC+07:00) | `Tài liệu về xác định các phần tử thiết kế (v1.6 - Đồng bộ ánh xạ).docx` — **Cấu trúc & Bảng Lịch sử sửa đổi** (Drive ID: `1w_HSgGAihrXe3-kKAS9PEBU9p8vka5YL`) | File xuất từ Google Docs dính kèm Tab 2 (tài liệu ôn tập lý thuyết `XÁC ĐỊNH CÁC PHẦN TỬ THIẾT KẾ...`); lịch sử dừng ở `1.5` (`01/12/2026`). | Tách sạch giữ duy nhất Tab 1 (báo cáo chính thức đến hết Phụ lục I); bổ sung dòng lịch sử `Nhóm 1 (Rà soát ánh xạ)` \| `04/12/2026` \| `...` \| `1.6`. | **C-13:** Đảm bảo bản sao nộp gọn sạch 1 báo cáo duy nhất, bảo toàn định dạng và truy vết phiên bản. |
-| 2026-12-04 03:19 (UTC-08:00) / 2026-12-04 18:19 (UTC+07:00) | `Tài liệu về xác định các phần tử thiết kế (v1.6 - Đồng bộ ánh xạ).docx` — **Mục 1.4, 2.3.2, 2.4.1, 6.4** | Mục `1.4` dừng ở `[7]` (thiếu tham chiếu DM); Mục `2.3.2` ghi `Theo E08, TopicCatalogManager...`; Mục `2.4.1` ghi `2.4.1.Biểu đồ`; Mục `6.4` ghi `phân quyền theo vai trò..`. | Bổ sung `[8] Tài liệu xác định các cơ chế thiết kế...`; gỡ cụm mã nội bộ `Theo E08, `; sửa `2.4.1. Biểu đồ` và `phân quyền theo vai trò.`. | **C-12:** Chuẩn hóa trích dẫn tài liệu liên kết và dọn sạch tàn dư mã review nội bộ / lỗi gõ. |
-| 2026-12-04 03:19 (UTC-08:00) / 2026-12-04 18:19 (UTC+07:00) | `Tài liệu về xác định các phần tử thiết kế (v1.6 - Đồng bộ ánh xạ).docx` — **Bảng 3.2 (`T04`) & Bảng 6.4 (`T07`)** | Bảng `3.2`: `Business Services::FacultyManagement` và `Business Services::BackgroundJobScheduler`. Bảng `6.4`: `Audit Log System`. | Đổi thành `Business Services::FacultyManagementSystem`, `Business Services::BackgroundJobSchedulerSystem` và `AuditLogSystem`. | **C-08:** Đồng nhất 100% tên gói sở hữu subsystem giữa DE Bảng `3.2`, Bảng `4.1`, Hình `6.1` và DM Mục `3.2.2`. |
-| 2026-12-04 03:19 (UTC-08:00) / 2026-12-04 18:19 (UTC+07:00) | `Tài liệu về xác định các cơ chế thiết kế (v1.6 - Đồng bộ ánh xạ).docx` — **Cấu trúc & Bảng Lịch sử sửa đổi** (Drive ID: `1XXL0pp2myUpyETI9lQgiX6ZP8r7Er7N4`) | File xuất từ Google Docs dính kèm Tab 2 & Tab 3 (ghi chú ôn tập lỗi thời chứa `5 *DB`, `4 gói Middleware`, `xác thực qua REST API giả lập của Trường`); lịch sử dừng ở `1.5`. | Tách sạch giữ duy nhất Tab 1 (báo cáo chính thức đến hết Mục `5.2`); bổ sung dòng lịch sử `Nhóm 1 (Rà soát ánh xạ)` \| `04/12/2026` \| `...` \| `1.6`. | **C-13:** Loại bỏ hoàn toàn phần ghi chú mâu thuẫn kiến trúc khỏi bản nộp chính thức. |
-| 2026-12-04 03:19 (UTC-08:00) / 2026-12-04 18:19 (UTC+07:00) | `Tài liệu về xác định các cơ chế thiết kế (v1.6 - Đồng bộ ánh xạ).docx` — **Mục 2.4.1, Hình 2.4.1a (`word/media/image11.png`)** | Dùng sơ đồ Visual Paradigm cũ trước `R-01` (vẽ `IUniversityDBSystem.getAccountIdentity`, `AccountIdentityDTO`, `UserDB.createAccount`, thiếu `passwordHash`, `saveLoginAttemptState`). | Thay bằng sơ đồ chuẩn đã kiểm chứng 4 cấp độ `2.4.1a-security-static.png` (`3289×2141`, cập nhật `<wp:extent>` đúng tỷ lệ): `AuthenticationProvider → UserDB.findByUsername`, `AuthenticationManager → UserDB.saveLoginAttemptState`, `Account.passwordHash`, `AccountStatusEnum`, bỏ `IUniversityDBSystem`. | **C-02:** Đồng bộ 100% Hình `2.4.1a` với văn bản `2.4.1`, Hình `2.4.1b`, `DE 2.1.2` và quyết định `R-01`. |
-| 2026-12-04 03:19 (UTC-08:00) / 2026-12-04 18:19 (UTC+07:00) | `Tài liệu về xác định các cơ chế thiết kế (v1.6 - Đồng bộ ánh xạ).docx` — **Bảng 2.3, Mục 2.4.2, 2.4.6, 4.1, 5.1** | Còn `AccountIdentityDTO` (Bảng `2.3`, Mục `2.4.2`); `Truy xuất dữ liệu học vụ và định danh` (`2.4.6`); `truy xuất định danh/học vụ` (`4.1`); `University DB System Node` ghi cung cấp *"dịch vụ xác thực, thông tin định danh"* (`5.1`). | Gỡ `AccountIdentityDTO` ở Bảng `2.3` và Mục `2.4.2` (khớp 4 DTO/enum); đổi tiêu đề `2.4.6` thành `Truy xuất dữ liệu học vụ sinh viên`; đổi `4.1` thành `truy xuất dữ liệu học vụ`; cập nhật `5.1` nêu rõ chỉ cung cấp dữ liệu học vụ chỉ đọc và xác thực thực hiện nội bộ trên `UserDB`. Bổ sung *"và minh chứng khiếu nại điểm"* ở `2.4.2` (`R-03`), bổ sung `Secure File Storage` & `Transaction Isolation` ở Bảng `2.3`. | **C-03 & C-10:** Dọn triệt để tàn dư trước `R-01` và đồng bộ đầy đủ với `R-03`, Hình `5.1` và `DE`. |
-| 2026-12-04 03:19 (UTC-08:00) / 2026-12-04 18:19 (UTC+07:00) | `Tài liệu về xác định các cơ chế thiết kế (v1.6 - Đồng bộ ánh xạ).docx` — **Mục 1.1, Bảng 2.2, Mục 2.4.1–2.4.6 (Captions & tiêu đề)** | Dư `)` ở `Khung nhìn Logic)`; dư `/` ở Bảng `2.2`; còn 5 cụm `(Chèn Hình 2.4.5a/b, 2.4.6a/b)`; 2 tiêu đề phụ `2.4.3` bằng tiếng Anh; thiếu 12 dòng chú thích `Hình 2.4.x:`; ảnh `2.4.6a` dính chung paragraph với văn bản mô tả. | Sửa `Khung nhìn Logic` và Bảng `2.2`; gỡ toàn bộ placeholder `(Chèn Hình ...)`; Việt hóa 2 tiêu đề phụ `2.4.3`; tách paragraph ảnh `2.4.6a` khỏi văn bản; bổ sung đầy đủ 12 dòng chú thích `Hình 2.4.1e`, `2.4.3a`–`d`, `2.4.4a`–`b`, `2.4.5a`–`b`, `2.4.6a`–`c`. | **C-10:** Chuẩn hóa trình bày, đánh số đầy đủ 25/25 sơ đồ Mục `2.4` theo góp ý rút kinh nghiệm khóa trước. |
-| 2026-12-04 03:19 (UTC-08:00) / 2026-12-04 18:19 (UTC+07:00) | `Tài liệu về xác định các cơ chế thiết kế (v1.6 - Đồng bộ ánh xạ).docx` — **Mục 4.2 (Bảng `T11` & Bảng `T14`)** | Bảng `T11` dòng `FileSecurityAndStorageSystem` ghi `HttpRequestThread, / đối soát tệp nền khi cần`. Bảng `T14` có 2 dòng trùng ở cuối (`AuthenticationProvider`, `FacultySyncWorker`), ghi `TaskScheduler` và `ApplicationServerProcess:`. | Sửa Bảng `T11` thành `HttpRequestThread; đối soát tệp nền khi cần`. Xóa 2 dòng trùng lặp `R14–R15` trong Bảng `T14`; chuẩn hóa `Spring TaskScheduler` và `ApplicationServerProcess;` khớp 100% với RT Bảng `T04`. | **C-09:** Loại bỏ dòng trùng và đồng nhất bảng ánh xạ tiến trình/luồng giữa DM Mục `4.2` và RT Mục `3.2`. |
-| 2026-12-04 03:21 (UTC-08:00) / 2026-12-04 18:21 (UTC+07:00) | Thư mục Google Drive `Thiết kế kiến trúc` (`1H4vd_T3erZU_Dc7h0-4Fq-0Hkn3Y8OLy`) | Chỉ có 4 Google Docs gốc (chưa có 3 bản sao sửa đổi đồng bộ đợt 04/12/2026). | Tải lên 3 bản sao `.docx` đã kiểm chứng XML/hình ảnh: RT v1.2 (`1dEnp8xMPGRsATcJXcsGL-lKqHGMVmhze`), DE v1.6 (`1w_HSgGAihrXe3-kKAS9PEBU9p8vka5YL`), DM v1.6 (`1XXL0pp2myUpyETI9lQgiX6ZP8r7Er7N4`). | Hoàn thành bàn giao 3 bản sao sửa đổi mà không ghi đè các tài liệu gốc trên Drive. |
+> **Cách dùng:** Mở từng tài liệu gốc trên Google Docs, nhấn `Ctrl+F` với **Từ khóa tìm nhanh**, đối chiếu đúng đoạn **TRƯỚC khi sửa** và thay bằng đoạn **SAU khi sửa** (hoặc dùng trực tiếp 3 bản sao `.docx` đã chỉnh sẵn trong thư mục `Thiết kế kiến trúc`).
+
+---
+
+### 2.1. Tài liệu mô tả kiến trúc thực thi (RT — `1MCKFv0ur1OWIR7jy3gxs6TvHePnm9KyaylW68ByurA4`)
+
+#### [RT-01] Bảng Lịch sử sửa đổi (Mục `Lịch sử sửa đổi`, dòng 6)
+- **Thao tác:** Bổ sung dòng phiên bản mới vào bảng lịch sử.
+- **SAU khi sửa:**
+  > `Nhóm 1 (Rà soát ánh xạ)` | `04/12/2026` | `Đồng bộ ánh xạ với Tài liệu Phần tử & Cơ chế thiết kế (R-01 Mục 2.1 & Hình 2.1; sửa 17 hình JBA→JPA; sửa Hình 2.15/2.19 sang AdminBrowserProcess; bổ sung mũi tên dispatches Hình 3.1; sửa số liệu NFR Mục 1.3, Mục 1.2 & đánh số Hình 3.2–3.6)` | `1.2`
+
+#### [RT-02] Mục `1.2. Đối tượng dự kiến và đề xuất cách đọc` (Mã `C-06`)
+- **Từ khóa `Ctrl+F`:** `Message Queue`
+- **TRƯỚC khi sửa:**
+  > Phần nội dung kỹ thuật tiếp theo của tài liệu miêu tả sự phân phối hệ thống thành các luồng điều khiển nhẹ (`<<thread>>`) và các tiến trình độc lập (`<<process>>`). Tổ chức Mục 2 theo từng ca sử dụng trọng tâm kiến trúc và Mục 3 theo bức tranh tương tranh tổng thể, làm rõ các chế độ giao tiếp giữa các tiến trình như lời gọi đồng bộ qua RESTful API, **chuyển tiếp tin nhắn qua hàng đợi bất đồng bộ (Message Queue), cơ chế bộ đệm truy vấn** và đồng bộ hóa giao dịch nguyên tử.
+- **SAU khi sửa:**
+  > Phần nội dung kỹ thuật tiếp theo của tài liệu miêu tả sự phân phối hệ thống thành các luồng điều khiển nhẹ (`<<thread>>`) và các tiến trình độc lập (`<<process>>`). Tổ chức Mục 2 theo từng ca sử dụng trọng tâm kiến trúc và Mục 3 theo bức tranh tương tranh tổng thể, làm rõ các chế độ giao tiếp giữa các tiến trình như lời gọi đồng bộ qua RESTful API, **xử lý công việc bất đồng bộ lưu bền vững trên CSDL (OutboxEvent, FacultySyncTask, ScheduledJob), kênh đẩy thời gian thực SSE** và đồng bộ hóa giao dịch nguyên tử.
+- **Lý do:** Hệ thống không dùng Message Queue rời và không dùng `TopicCache` (khớp RT `2.2.2`, `2.7.2`, DE `2.2.2`/`2.3.2`, DM `2.4.4`–`2.4.6`).
+
+#### [RT-03] Mục `1.3. Phạm vi dự án` (Mã `C-06`)
+- **Từ khóa `Ctrl+F`:** `đặt 50MB` hoặc `trong vòng )`
+- **TRƯỚC khi sửa:**
+  > Hệ thống được phát triển dưới dạng một ứng dụng Web phân tán theo mô hình Client–Server. Người dùng cuối tương tác với hệ thống qua mạng Internet/Intranet thông qua các thiết bị thông minh (PC, Laptop, Máy tính bảng, Điện thoại thông minh) bằng trình duyệt Web qua kết nối mã hóa HTTPS (TLS 1.3). Hệ thống số hóa toàn diện vòng đời hoạt động NCKH tại trường đại học: từ công bố lịch trình đợt NCKH (tự động đóng/mở cổng nghiệp vụ **trong vòng ),** đề xuất và thẩm định phê duyệt đề tài, mở ca đăng ký nguyện vọng, xét duyệt hồ sơ năng lực sinh viên (kiểm soát giao dịch nguyên tử trần chỉ tiêu 01 - 05 sinh viên/đề tài), nộp và theo dõi báo cáo tiến độ/tổng kết (kèm quét mã độc tệp tải lên **tối đa ), đặt 50MB và** nhắc lịch hẹn trao đổi trước 30 phút, cho đến phân công hội đồng độc lập, chấm điểm nghiệm thu đồng thời, xử lý phúc khảo và tự động đồng bộ dữ liệu sang Hệ thống Quản lý của Khoa **trong vòng  sau** khi đóng ca đăng ký.
+- **SAU khi sửa:**
+  > Hệ thống được phát triển dưới dạng một ứng dụng Web phân tán theo mô hình Client–Server. Người dùng cuối tương tác với hệ thống qua mạng Internet/Intranet thông qua các thiết bị thông minh (PC, Laptop, Máy tính bảng, Điện thoại thông minh) bằng trình duyệt Web qua kết nối mã hóa HTTPS (TLS 1.3). Hệ thống số hóa toàn diện vòng đời hoạt động NCKH tại trường đại học: từ công bố lịch trình đợt NCKH (tự động đóng/mở cổng nghiệp vụ **trong vòng 01 phút),** đề xuất và thẩm định phê duyệt đề tài, mở ca đăng ký nguyện vọng, xét duyệt hồ sơ năng lực sinh viên (kiểm soát giao dịch nguyên tử trần chỉ tiêu 01 - 05 sinh viên/đề tài), nộp và theo dõi báo cáo tiến độ/tổng kết (kèm quét mã độc tệp tải lên **tối đa 50MB), đặt và** nhắc lịch hẹn trao đổi trước 30 phút, cho đến phân công hội đồng độc lập, chấm điểm nghiệm thu đồng thời, xử lý phúc khảo và tự động đồng bộ dữ liệu sang Hệ thống Quản lý của Khoa **trong vòng 05 phút sau** khi đóng ca đăng ký.
+- **Lý do:** Khôi phục 3 chỉ số NFR (`01 phút`, `50MB`, `05 phút`) bị rớt/nhảy chữ khi biên tập.
+
+#### [RT-04] Mục `2.1.2. Mô tả các phần tử tiến trình` — Đoạn `Luồng HttpRequestThread` (Mã `C-01`)
+- **Từ khóa `Ctrl+F`:** `REST API giả lập Nhà trường`
+- **TRƯỚC khi sửa:**
+  > Luồng HttpRequestThread: **Điều phối xác thực qua AuthenticationProvider với REST API giả lập Nhà trường; kiểm tra Account, khởi tạo tài khoản và AccountRole lần đầu nếu hợp lệ, cấp opaque token và ghi audit.** Có nhiều thể hiện trong HTTP pool, được tái sử dụng.
+- **SAU khi sửa:**
+  > Luồng HttpRequestThread: **Điều phối xác thực qua AuthenticationProvider (Spring Security + UserDetailsService + BCrypt) truy vấn trực tiếp các tài khoản đã khởi tạo sẵn trên UserDB; kiểm tra trạng thái khóa tạm thời, cập nhật bộ đếm thất bại qua UserDB, cấp opaque token và ghi audit.** Có nhiều thể hiện trong HTTP pool, được tái sử dụng.
+- **Lý do:** Tuân thủ quyết định `R-01`, đồng bộ 100% với DE Mục `2.1.2` và DM Mục `2.4.1`.
+
+#### [RT-05] Mục `2.1.2. Mô tả các phần tử tiến trình` — Đoạn `Thành phần hỗ trợ` (Mã `C-01`)
+- **Từ khóa `Ctrl+F`:** `UniversityDBSystem cung cấp dữ liệu định danh`
+- **TRƯỚC khi sửa:**
+  > Thành phần hỗ trợ: **UniversityDBSystem cung cấp dữ liệu định danh chỉ đọc qua IUniversityDBSystem; dịch vụ xác thực REST giả lập là bên ngoài, không phải một process nội bộ**
+- **SAU khi sửa:**
+  > Thành phần hỗ trợ: **Xác thực đăng nhập được thực hiện hoàn toàn nội bộ trên UserDB (MySQLServerProcess) thông qua AuthenticationProvider và SessionTokenStore; không gọi IUniversityDBSystem hay dịch vụ REST Nhà trường trong luồng đăng nhập (tuân thủ R-01, đồng bộ DE Mục 2.1.2 và DM Mục 2.4.1).**
+- **Lý do:** Loại bỏ tàn dư trước `R-01`; `IUniversityDBSystem` chỉ dùng cho `StudentProfileManager` (UC 2.3).
+
+#### [RT-06] Các hình ảnh đã sửa trên RT (Mã `C-01`, `C-04`, `C-05`, `C-07`, `C-11`)
+| Vị trí hình | Nội dung lỗi trên ảnh TRƯỚC khi sửa | Nội dung SAU khi sửa |
+| :--- | :--- | :--- |
+| **Hình 2.1** (Mục `2.1.1`) | Vẽ `AuthenticationManager → UniversityDBSystem → University REST mock` và `AuthenticationProvider → University REST mock`. | Gỡ `UniversityDBSystem` & `University REST mock`, thay bằng `<<Persistence>> UserDB` với `AuthenticationProvider --BCrypt--> UserDB` và `AuthenticationManager --trạng thái khóa--> UserDB`. |
+| **17 hình UC:** `2.2`, `2.4`, `2.5`, `2.6`, `2.7`, `2.8`, `2.9`, `2.10`, `2.11`, `2.12`, `2.13`, `2.14`, `2.15`, `2.16`, `2.17`, `2.18`, `2.19` | Nhãn mũi tên giữa `ApplicationServerProcess` → `MySQLServerProcess` ghi sai chính tả: **`JDBC (qua JBA)`**. | Đổi toàn bộ 17 hình thành **`JDBC (qua JPA)`**. |
+| **Hình 2.15** (Mục `2.15.1`) & **Hình 2.19** (Mục `2.19.1`) | Hộp tiến trình bên trái vẽ nhầm **`ClientBrowserProcess`** (trong khi text `2.15.2`/`2.19.2` và Bảng `T03` ghi `AdminBrowserProcess`). | Đổi hộp tiến trình sang **`AdminBrowserProcess`**. |
+| **Hình 3.1** (Mục `3.1.1`) | Thiếu mũi tên `dispatches` giữa `TaskSchedulerThread` và `AsyncWorkerThread`. | Thay bằng ảnh đồng bộ với `DM Hình 4.1` đã có mũi tên `TaskSchedulerThread --dispatches--> AsyncWorkerThread`. |
+| **Hình 3.6** (Mục `3.3.6`) | Tiêu đề trong ảnh ghi nhảy số **`Hình 3.7. Vòng đời BackupProcess`** (sau `Hình 3.5`). | Đổi tiêu đề trong ảnh thành **`Hình 3.6. Vòng đời BackupProcess`**. |
+
+#### [RT-07] Bổ sung 5 dòng chú thích hình bị thiếu ở Mục `3` (Mã `C-11`)
+- **TRƯỚC khi sửa:** Dưới các ảnh tại Mục `3.1.2`, `3.3.2`, `3.3.3`, `3.3.4`, `3.3.6` không có dòng văn bản chú thích `Hình 3.x:`.
+- **SAU khi sửa (chèn ngay dưới mỗi ảnh tương ứng):**
+  - Mục `3.1.2`: `Hình 3.2: Phân bổ các phần tử thiết kế vào tiến trình`
+  - Mục `3.3.2`: `Hình 3.3: Trình tự khởi tạo kiến trúc`
+  - Mục `3.3.3`: `Hình 3.4: Vòng đời ngữ cảnh web và xử lý request`
+  - Mục `3.3.4`: `Hình 3.5: Vòng đời công việc nền và luồng xử lý`
+  - Mục `3.3.6`: `Hình 3.6: Vòng đời tác vụ sao lưu (BackupProcess)`
+
+---
+
+### 2.2. Tài liệu về xác định các phần tử thiết kế (DE — `1gTrlX5qwtwRwCuwO_-DIl1jZknVmGQRhS5RjtAfS0rY`)
+
+#### [DE-01] Cấu trúc Tab Google Docs (Mã `C-13`)
+- **Từ khóa `Ctrl+F`:** `XÁC ĐỊNH CÁC PHẦN TỬ THIẾT KẾ` (cuối tài liệu, sau `Phụ lục I. Từ điển thuật ngữ`)
+- **TRƯỚC khi sửa:** File xuất `.docx` dính thêm toàn bộ Tab 2 (*"XÁC ĐỊNH CÁC PHẦN TỬ THIẾT KẾ — TỔNG HỢP CƠ SỞ LÝ THUYẾT VÀ LƯU Ý QUAN TRỌNG"*, 10 mục ôn tập lý thuyết).
+- **SAU khi sửa:** Tách sạch, chỉ giữ duy nhất **Tab 1** (kết thúc tại hết `Phụ lục I. Từ điển thuật ngữ`).
+
+#### [DE-02] Bảng Lịch sử sửa đổi (Mục `Lịch sử sửa đổi`, dòng 10)
+- **Thao tác:** Bổ sung dòng phiên bản mới.
+- **SAU khi sửa:**
+  > `Nhóm 1 (Rà soát ánh xạ)` | `04/12/2026` | `Đồng bộ ánh xạ với Tài liệu Cơ chế thiết kế & Kiến trúc thực thi (chuẩn hóa tên gói sở hữu Bảng 3.2 & Bảng 6.4, gỡ mã nội bộ E08, bổ sung TLTK [8], dọn lỗi trình bày và loại bỏ Tab ghi chú ôn tập)` | `1.6`
+
+#### [DE-03] Mục `1.4. Tài liệu tham khảo` (Mã `C-12`)
+- **Từ khóa `Ctrl+F`:** `[7] Tài liệu phân tích ca sử dụng`
+- **TRƯỚC khi sửa:** Danh sách dừng ở `[7]`, thiếu tham chiếu đến `Tài liệu xác định các cơ chế thiết kế` dù Mục `2.1.2` và `6.4` trích dẫn trực tiếp.
+- **SAU khi sửa (bổ sung ngay dưới mục `[7]`):**
+  > `[8] Tài liệu xác định các cơ chế thiết kế (Identify Design Mechanisms) của Hệ thống quản lý sinh viên nghiên cứu khoa học (Nhóm 1, 17/11/2026).`
+
+#### [DE-04] Mục `2.3.2. Mô tả giao diện hệ thống con` (`INotificationSystem`, Mã `C-12`)
+- **Từ khóa `Ctrl+F`:** `Theo E08`
+- **TRƯỚC khi sửa:**
+  > ...Trạng thái gửi và trạng thái đọc của từng người nhận được tách riêng qua thực thể NotificationRecipient với ràng buộc duy nhất (notificationId, accountId). **Theo E08,** TopicCatalogManager chỉ sử dụng giao diện này cho nghiệp vụ đề xuất/cập nhật đề tài, không phát sinh thông báo khi tra cứu danh mục thuần túy.
+- **SAU khi sửa:**
+  > ...Trạng thái gửi và trạng thái đọc của từng người nhận được tách riêng qua thực thể NotificationRecipient với ràng buộc duy nhất (notificationId, accountId). **TopicCatalogManager** chỉ sử dụng giao diện này cho nghiệp vụ đề xuất/cập nhật đề tài, không phát sinh thông báo khi tra cứu danh mục thuần túy.
+- **Lý do:** Gỡ mã review nội bộ `E08` còn sót trong bản nộp chính thức.
+
+#### [DE-05] Mục `2.4.1` — Tiêu đề mục (Mã `C-12`)
+- **Từ khóa `Ctrl+F`:** `2.4.1.Biểu đồ`
+- **TRƯỚC khi sửa:** `2.4.1.Biểu đồ`
+- **SAU khi sửa:** `2.4.1. Biểu đồ`
+
+#### [DE-06] Mục `3` — Bảng `3.2 — Các phần tử thiết kế phát sinh từ cơ chế phân tích` (Dòng 6 & Dòng 7, Mã `C-08`)
+- **Từ khóa `Ctrl+F`:** `Business Services::FacultyManagement` và `Business Services::BackgroundJobScheduler`
+- **TRƯỚC khi sửa:**
+  - Dòng 6: `FacultySyncTask` | `Hệ thống ngoài (đồng bộ bền vững sang Khoa)` | **`Business Services::FacultyManagement`**
+  - Dòng 7: `ScheduledJob` | `Tiến trình nền (lập lịch bền vững và phục hồi)` | **`Business Services::BackgroundJobScheduler`**
+- **SAU khi sửa:**
+  - Dòng 6: `FacultySyncTask` | `Hệ thống ngoài (đồng bộ bền vững sang Khoa)` | **`Business Services::FacultyManagementSystem`**
+  - Dòng 7: `ScheduledJob` | `Tiến trình nền (lập lịch bền vững và phục hồi)` | **`Business Services::BackgroundJobSchedulerSystem`**
+- **Lý do:** Đồng nhất 100% tên gói sở hữu subsystem với Bảng `4.1`, Mục `6.2`, Hình `6.1` và DM Mục `3.2.2`.
+
+#### [DE-07] Mục `6.4. Cơ hội tái sử dụng` — Bảng tái sử dụng (Dòng `Persistence`, Mã `C-08`)
+- **Từ khóa `Ctrl+F`:** `Audit Log System`
+- **TRƯỚC khi sửa:**
+  > `Persistence` | `Các lớp điều khiển tầng Application và 5 hệ thống con (NotificationSystem, FileSecurityAndStorageSystem, BackgroundJobSchedulerSystem, FacultyManagementSystem, **Audit Log System**) để lưu trữ và truy xuất toàn bộ 20 thực thể thuộc gói Domain`
+- **SAU khi sửa:**
+  > `Persistence` | `Các lớp điều khiển tầng Application và 5 hệ thống con (NotificationSystem, FileSecurityAndStorageSystem, BackgroundJobSchedulerSystem, FacultyManagementSystem, **AuditLogSystem**) để lưu trữ và truy xuất toàn bộ 20 thực thể thuộc gói Domain`
+
+#### [DE-08] Mục `6.4. Cơ hội tái sử dụng` — Đoạn văn dưới bảng (Mã `C-12`)
+- **Từ khóa `Ctrl+F`:** `vai trò..`
+- **TRƯỚC khi sửa:** `...và tầng Application sử dụng để khai báo phân quyền theo vai trò.. ORM & RDBMS Driver...`
+- **SAU khi sửa:** `...và tầng Application sử dụng để khai báo phân quyền theo vai trò. ORM & RDBMS Driver...`
+
+---
+
+### 2.3. Tài liệu về xác định các cơ chế thiết kế (DM — `1hWg4J012aq8aCc3NKENZb7O4Q5AWBzVF42zXj39NmwA`)
+
+#### [DM-01] Cấu trúc Tab Google Docs (Mã `C-13`)
+- **Từ khóa `Ctrl+F`:** `Xử lý yêu cầu nghiệp vụ:` và `Nền tảng cần nhớ` (cuối tài liệu, sau Mục `5.2`)
+- **TRƯỚC khi sửa:** File xuất `.docx` dính thêm Tab 2 & Tab 3 chứa ghi chú ôn tập cũ (còn thông tin sai/lỗi thời: `5 *DB`, `4 gói Middleware`, `AuthenticationProvider xác thực qua REST API giả lập của Trường`, `IUniversityDBSystem chỉ lấy định danh`).
+- **SAU khi sửa:** Tách sạch, chỉ giữ duy nhất **Tab 1** (kết thúc tại hết Mục `5.2. Ánh xạ tiến trình – nút`).
+
+#### [DM-02] Bảng Lịch sử sửa đổi (Mục `Lịch sử sửa đổi`, dòng 16)
+- **SAU khi sửa:**
+  > `Nhóm 1 (Rà soát ánh xạ)` | `04/12/2026` | `Đồng bộ ánh xạ với Tài liệu Phần tử thiết kế & Kiến trúc thực thi (thay Hình 2.4.1a chuẩn R-01, gỡ tàn dư AccountIdentityDTO/xác thực Trường ở Bảng 2.3/2.4.2/2.4.6/4.1/5.1, xóa 2 dòng trùng Bảng 4.2, bổ sung đầy đủ chú thích Hình 2.4.x và bỏ Tab ghi chú cũ)` | `1.6`
+
+#### [DM-03] Mục `1.1. Mục đích` (Mã `C-10`)
+- **Từ khóa `Ctrl+F`:** `Khung nhìn Logic)`
+- **TRƯỚC khi sửa:**
+  > Tài liệu đồng thời mô tả cấu trúc và hành vi của các cơ chế được lựa chọn, đồng thời cập nhật những khung nhìn kiến trúc liên quan, bao gồm **Khung nhìn Logic),** Khung nhìn Tiến trình và Khung nhìn Triển khai.
+- **SAU khi sửa:**
+  > Tài liệu đồng thời mô tả cấu trúc và hành vi của các cơ chế được lựa chọn, đồng thời cập nhật những khung nhìn kiến trúc liên quan, bao gồm **Khung nhìn Logic,** Khung nhìn Tiến trình và Khung nhìn Triển khai.
+
+#### [DM-04] Mục `2.3. Bảng ánh xạ giữa Cơ chế phân tích, Cơ chế thiết kế và Cơ chế cài đặt` (Dòng `Bảo mật`, `Giao dịch & đồng thời`, `Giao tiếp hệ thống ngoài`, Mã `C-03` & `C-10`)
+- **Từ khóa `Ctrl+F`:** `AccountIdentityDTO` và `Malware Scanning`
+- **TRƯỚC khi sửa:**
+  - Dòng `Bảo mật` (cột *Cơ chế thiết kế*): `Authentication; Session Management; RBAC; Object-level Authorization; Intrusion Detection; File Validation; Malware Scanning`
+  - Dòng `Giao dịch & đồng thời` (cột *Cơ chế thiết kế*): `Declarative Transaction Management; Pessimistic/Optimistic Locking; Unique Constraint; Idempotency`
+  - Dòng `Giao tiếp hệ thống ngoài` (cột *Cơ chế cài đặt*): `UniversityDBSystem, FacultyManagementSystem, **AccountIdentityDTO,** Spring RestClient, JSON/HTTPS, FacultySyncTask.`
+- **SAU khi sửa:**
+  - Dòng `Bảo mật` (cột *Cơ chế thiết kế*): `Authentication; Session Management; RBAC; Object-level Authorization; Intrusion Detection; File Validation; Malware Scanning**; Secure File Storage**`
+  - Dòng `Giao dịch & đồng thời` (cột *Cơ chế thiết kế*): `Declarative Transaction Management; Pessimistic/Optimistic Locking; Unique Constraint; Idempotency**; Transaction Isolation**`
+  - Dòng `Giao tiếp hệ thống ngoài` (cột *Cơ chế cài đặt*): `UniversityDBSystem, FacultyManagementSystem, Spring RestClient, JSON/HTTPS, FacultySyncTask.`
+
+#### [DM-05] Mục `2.4.1. Bảo mật` — Hình `2.4.1a` & Chú thích Hình `2.4.1e` (Mã `C-02` & `C-10`)
+- **Từ khóa `Ctrl+F`:** `Hình 2.4.1a` và `Hình 2.4.1d`
+- **Hình `2.4.1a`:**
+  - **TRƯỚC khi sửa:** Sơ đồ Visual Paradigm cũ vẽ `AuthenticationManager --uses--> IUniversityDBSystem (+getAccountIdentity : AccountIdentityDTO)` và `UserDB (+createAccount(identity : AccountIdentityDTO))`, thiếu `passwordHash`, `saveLoginAttemptState`, `AccountStatusEnum`.
+  - **SAU khi sửa:** Thay bằng sơ đồ chuẩn 4 cấp độ `2.4.1a-security-static.png` (`AuthenticationProvider → UserDB.findByUsername`, `AuthenticationManager → UserDB.saveLoginAttemptState`, `Account.passwordHash`, `AccountStatusEnum`, bỏ `IUniversityDBSystem`).
+- **Hình `2.4.1e`:**
+  - **TRƯỚC khi sửa:** Ảnh sơ đồ tuần tự bảo mật tệp ngay dưới `Hình 2.4.1d` chưa có dòng chú thích bên dưới.
+  - **SAU khi sửa (bổ sung ngay dưới ảnh):** `Hình 2.4.1e: Khung nhìn động bảo mật và lưu trữ tệp đính kèm`
+
+#### [DM-06] Mục `2.4.2. Lưu trữ bền vững` — Đoạn văn ngay dưới Bảng ánh xạ `*DB` (Mã `C-03` & `C-10`)
+- **Từ khóa `Ctrl+F`:** `Các kiểu AccountIdentityDTO`
+- **TRƯỚC khi sửa:**
+  > Các thực thể kỹ thuật ScheduledJob, FacultySyncTask và OutboxEvent cũng được lưu bền vững trên MySQL bằng JPA/Hibernate để bảo đảm khả năng phục hồi công việc nền và chống mất thông điệp. Các kiểu **AccountIdentityDTO,** FileData, AttachmentType, AuditEvent và AuditLogFilter là hợp đồng dữ liệu (DTO/enum), không ánh xạ thành bảng riêng. Tệp đính kèm của **hồ sơ sinh viên, báo cáo tiến độ và tài liệu đề tài** được tham chiếu tới thực thể AttachmentMetadata (fileId, storageKey) quản lý qua AttachmentDB, bảo đảm kiểm soát phân quyền tải xuống và không để lộ URL trực tiếp của kho tệp.
+- **SAU khi sửa:**
+  > Các thực thể kỹ thuật ScheduledJob, FacultySyncTask và OutboxEvent cũng được lưu bền vững trên MySQL bằng JPA/Hibernate để bảo đảm khả năng phục hồi công việc nền và chống mất thông điệp. Các kiểu **FileData, AttachmentType, AuditEvent và AuditLogFilter** là hợp đồng dữ liệu (DTO/enum), không ánh xạ thành bảng riêng. Tệp đính kèm của **hồ sơ sinh viên, báo cáo tiến độ, tài liệu đề tài và minh chứng khiếu nại điểm** được tham chiếu tới thực thể AttachmentMetadata (fileId, storageKey) quản lý qua AttachmentDB, bảo đảm kiểm soát phân quyền tải xuống và không để lộ URL trực tiếp của kho tệp.
+
+#### [DM-07] Mục `2.4.3. Quản lý giao dịch và đồng thời` — Tiêu đề phụ tiếng Anh & 4 chú thích hình (Mã `C-10`)
+- **Từ khóa `Ctrl+F`:** `Dynamic View: Transaction Execution` và `Dynamic View: Concurrent Student Approval`
+- **TRƯỚC khi sửa:**
+  - Dưới ảnh tĩnh `2.4.3a`: chưa có chú thích hình.
+  - Tiêu đề phụ 2: **`Dynamic View: Transaction Execution`** (và chưa có chú thích hình dưới ảnh).
+  - Tiêu đề phụ 3: **`Dynamic View: Concurrent Student Approval`** (và chưa có chú thích hình dưới ảnh).
+  - Dưới ảnh `2.4.3d`: chưa có chú thích hình.
+- **SAU khi sửa:**
+  - Dưới ảnh `2.4.3a`: chèn `Hình 2.4.3a: Khung nhìn tĩnh cơ chế quản lý giao dịch và đồng thời`
+  - Tiêu đề phụ 2: **`Khung nhìn động: Thực thi giao dịch (Transaction Execution)`** + dưới ảnh chèn `Hình 2.4.3b: Khung nhìn động thực thi giao dịch`
+  - Tiêu đề phụ 3: **`Khung nhìn động: Phê duyệt sinh viên đồng thời (Concurrent Student Approval)`** + dưới ảnh chèn `Hình 2.4.3c: Khung nhìn động phê duyệt sinh viên đồng thời`
+  - Dưới ảnh `2.4.3d`: chèn `Hình 2.4.3d: Khung nhìn động nhập điểm nghiệm thu đồng thời`
+
+#### [DM-08] Mục `2.4.4. Giao tiếp` — 2 chú thích hình (Mã `C-10`)
+- **Từ khóa `Ctrl+F`:** `Static View: Communication` và `Dynamic View: Send Notification`
+- **TRƯỚC khi sửa:** Chưa có dòng chú thích hình dưới 2 ảnh `2.4.4a` và `2.4.4b`.
+- **SAU khi sửa:**
+  - Dưới ảnh tĩnh: `Hình 2.4.4a: Khung nhìn tĩnh cơ chế giao tiếp và thông báo`
+  - Dưới ảnh động: `Hình 2.4.4b: Khung nhìn động gửi thông báo qua Transactional Outbox`
+
+#### [DM-09] Mục `2.4.5. Tiến trình chạy ngầm` — Xóa placeholder `(Chèn Hình ...)` & thêm 2 chú thích (Mã `C-10`)
+- **Từ khóa `Ctrl+F`:** `(Chèn Hình 2.4.5a)` và `(Chèn Hình 2.4.5b)`
+- **TRƯỚC khi sửa:**
+  - `Khung nhìn tĩnh (Static View: Background Processing) **(Chèn Hình 2.4.5a)**` (thiếu caption dưới ảnh)
+  - `Khung nhìn động (Dynamic View: Scheduled Job Execution) **(Chèn Hình 2.4.5b)**` (thiếu caption dưới ảnh)
+- **SAU khi sửa:**
+  - `Khung nhìn tĩnh (Static View: Background Processing)` + dưới ảnh chèn `Hình 2.4.5a: Khung nhìn tĩnh cơ chế tiến trình chạy ngầm`
+  - `Khung nhìn động (Dynamic View: Scheduled Job Execution)` + dưới ảnh chèn `Hình 2.4.5b: Khung nhìn động lập lịch, phục hồi và thực thi công việc nền`
+
+#### [DM-10] Mục `2.4.6. Giao tiếp hệ thống ngoài` — Xóa placeholder, bỏ `"và định danh"`, sửa trùng số `2.4.6b`, tách paragraph ảnh (Mã `C-03` & `C-10`)
+- **Từ khóa `Ctrl+F`:** `(Chèn Hình 2.4.6a)`, `Truy xuất dữ liệu học vụ và định danh`, `(Chèn Hình 2.4.6b — Kịch bản B)`
+- **TRƯỚC khi sửa:**
+  - Tiêu đề tĩnh: `Khung nhìn tĩnh (Static View: External System Communication) **(Chèn Hình 2.4.6a)**` (và ảnh `2.4.6a` dính liền trên cùng paragraph với đoạn `Cụm tích hợp chỉ đọc với Hệ thống Nhà trường...`)
+  - Tiêu đề động 1: **`Khung nhìn động: Truy xuất dữ liệu học vụ và định danh (Chèn Hình 2.4.6b — Kịch bản A)`**
+  - Tiêu đề động 2: **`Khung nhìn động: Đồng bộ dữ liệu sang Khoa (Chèn Hình 2.4.6b — Kịch bản B)`**
+- **SAU khi sửa:**
+  - Tiêu đề tĩnh: `Khung nhìn tĩnh (Static View: External System Communication)` → ảnh `2.4.6a` tách riêng đoạn → dưới ảnh chèn `Hình 2.4.6a: Khung nhìn tĩnh cơ chế giao tiếp hệ thống ngoài` → sau đó là đoạn `Cụm tích hợp chỉ đọc...`
+  - Tiêu đề động 1: **`Khung nhìn động: Truy xuất dữ liệu học vụ sinh viên`** + dưới ảnh chèn `Hình 2.4.6b: Khung nhìn động truy xuất dữ liệu học vụ sinh viên`
+  - Tiêu đề động 2: **`Khung nhìn động: Đồng bộ dữ liệu sang Khoa`** + dưới ảnh chèn `Hình 2.4.6c: Khung nhìn động đồng bộ dữ liệu sang Hệ thống Quản lý Khoa`
+
+#### [DM-11] Mục `4.1. Các tiến trình` — Bullet `HttpRequestThread` (Mã `C-03`)
+- **Từ khóa `Ctrl+F`:** `truy xuất định danh/học vụ`
+- **TRƯỚC khi sửa:**
+  > • HttpRequestThread: Tiếp nhận và xử lý yêu cầu HTTP, xác thực, phân quyền, **truy xuất định danh/học vụ,** điều phối nghiệp vụ, kiểm tra tệp, ghi audit và tạo bản ghi công việc bền vững...
+- **SAU khi sửa:**
+  > • HttpRequestThread: Tiếp nhận và xử lý yêu cầu HTTP, xác thực, phân quyền, **truy xuất dữ liệu học vụ,** điều phối nghiệp vụ, kiểm tra tệp, ghi audit và tạo bản ghi công việc bền vững...
+
+#### [DM-12] Mục `4.2. Ánh xạ phần tử thiết kế vào các nhóm xử lý` — Bảng `Thành phần hỗ trợ cơ chế` (`T14`, Mã `C-09`)
+- **Từ khóa `Ctrl+F`:** `Công cụ sao lưu` (xem 2 dòng ngay bên dưới) và `SSE Publisher`
+- **TRƯỚC khi sửa:**
+  - Dòng 4: **`TaskScheduler`** | `TaskSchedulerThread`
+  - Dòng 8: `SSE Publisher` | **`ApplicationServerProcess: quản lý kết nối và phát sự kiện`**
+  - Dòng 14 (dư/trùng dòng 1): **`AuthenticationProvider | HttpRequestThread`**
+  - Dòng 15 (dư/trùng dòng 7): **`FacultySyncWorker | AsyncWorkerThread`**
+- **SAU khi sửa:**
+  - Dòng 4: **`Spring TaskScheduler`** | `TaskSchedulerThread`
+  - Dòng 8: `SSE Publisher` | **`ApplicationServerProcess; quản lý kết nối và phát sự kiện`**
+  - **Xóa bỏ hoàn toàn dòng 14 và dòng 15** (vì `AuthenticationProvider` đã có ở dòng 1 và `FacultySyncWorker` đã có ở dòng 7).
+
+#### [DM-13] Mục `5.1. Các nút và đầu nối` — Đoạn `University DB System Node` (Mã `C-03`)
+- **Từ khóa `Ctrl+F`:** `University DB System Node:`
+- **TRƯỚC khi sửa:**
+  > University DB System Node: **Đại diện cho hệ thống cung cấp dịch vụ xác thực, thông tin định danh và dữ liệu học vụ của Nhà trường. Trong phạm vi bài tập lớn, các dịch vụ được mô phỏng thông qua REST API sử dụng JSON và HTTPS. Việc truy xuất thông tin định danh và học vụ được thực hiện theo cơ chế chỉ đọc.**
+- **SAU khi sửa:**
+  > University DB System Node: **Đại diện cho hệ thống cung cấp dữ liệu học vụ sinh viên của Nhà trường (GPA/CPA, lớp, khóa học). Trong phạm vi bài tập lớn, dịch vụ được mô phỏng thông qua REST API chỉ đọc sử dụng JSON và HTTPS; việc xác thực đăng nhập được thực hiện nội bộ trên UserDB (Mục 2.4.1), không gọi sang nút này.**
+- **Lý do:** Khớp 100% với Hình `5.1` ngay bên dưới (chỉ ghi `REST / HTTPS / Read-only data`), `R-01`, DM Mục `2.4.1`/`2.4.6` và DE Mục `2.1.2`.
 
 ---
 
@@ -84,11 +294,10 @@ Kiểm kê đối chiếu tự động và rà soát thủ công xác nhận dan
 
 ## 4. Hạng mục nhỏ tùy chọn trên File nguồn Visual Paradigm (`.vpp`) & Tài liệu liên quan
 
-Các điểm sau không gây sai lệch logic/ánh xạ cốt lõi nhưng nên đồng bộ thêm trên file `.vpp` nguồn và tài liệu thứ 4 (`Kiến trúc phân tán`) để đạt độ hoàn thiện tối đa trước khi nộp:
-
 1. **DE — Hình `2.6.1` (`AuditLogSystem`):** Đổi stereotype của `AuditLogSystem` từ `<<subsystem>>` sang `<<subsystem proxy>>` cho đồng nhất với 5 biểu đồ ngữ cảnh `2.1.1`–`2.5.1`.
-2. **DE — Hình `2.2.1` & Hình `2.3.1`:** Hai sơ đồ hiện tập trung vào các lớp điều khiển tầng `Application`; có thể bổ sung ghi chú ngắn hoặc vẽ thêm mũi tên phụ thuộc liên hệ thống con (`BackgroundJobSchedulerSystem → IFacultyManagementSystem` và `BackgroundJobSchedulerSystem / AuditLogSystem / FileSecurityAndStorageSystem → INotificationSystem`) để phản chiếu 1-1 với Bảng `6.4` và Hình `2.4.1`/`2.5.1`/`2.6.1`.
+2. **DE — Hình `2.2.1` & Hình `2.3.1`:** Có thể bổ sung mũi tên phụ thuộc liên hệ thống con (`BackgroundJobSchedulerSystem → IFacultyManagementSystem` và `BackgroundJobSchedulerSystem / AuditLogSystem / FileSecurityAndStorageSystem → INotificationSystem`) để phản chiếu 1-1 với Bảng `6.4` và Hình `2.4.1`/`2.5.1`/`2.6.1`.
 3. **RT — Hình `2.5` (`ReportSubmissionForm`, `ReportTrackingManager`):** Bổ sung nhãn gói `(from Presentation)` và `(from Student & Lecturer Activities)` cho đồng nhất với các hình `2.2`–`2.4`, `2.6`–`2.19`.
 4. **RT — Hình `3.2` (Mục `3.1.2`):** Đổi nhãn đường nối `AdminBrowserProcess → ApplicationServerProcess` từ `HTTPS` thành `HTTPS / SSE` để khớp Hình `3.1`, `DM Hình 4.1` và `DM Hình 5.1`.
-5. **Tài liệu mô tả kiến trúc phân tán (`1V9oz11RwuvxnnV54ekmqMjCASp2gsVEojOI0ghx1cwI`):** Lưu ý rà soát lại Mục `2.2.3.1` (*Xác thực và truy xuất định danh*) trên tài liệu này để đảm bảo cũng đồng bộ theo `R-01` giống bộ 3 tài liệu `RT` / `DE` / `DM` vừa hoàn tất.
-6. **Cập nhật `baseline-logs/05-DESIGN-MECHANISMS-AND-VIEWS.md` trên GitHub:** Sau khi nhóm duyệt và gộp các bản copy mới, nên cập nhật dòng 143 của `05` (tách `ScheduledJob` thuộc `BackgroundJobSchedulerSystem` và `FacultySyncTask` thuộc `FacultyManagementSystem` khỏi gói `Persistence`) và bổ sung `FacultyManagementSystem` vào danh sách dùng `Scheduler & Async Execution Engine` ở dòng 149 cho khớp 100% với DE v1.6 & DM v1.6.
+5. **RT — Hình `3.3`–`3.6` (Mục `3.3`):** Nếu xuất lại từ PlantUML, thêm dấu `:` trước tên tiến trình (`:ApplicationServerProcess`, `:MySQLServerProcess`, `:ClamAVProcess`, `:BackupProcess`) cho đúng chuẩn ký pháp đối tượng Sequence Diagram; chốt rõ phương án frontend ở Bảng `T06` Mục `3.4`.
+6. **Tài liệu mô tả kiến trúc phân tán (`1V9oz11RwuvxnnV54ekmqMjCASp2gsVEojOI0ghx1cwI`):** Rà soát lại Mục `2.2.3.1` (*Xác thực và truy xuất định danh*) để đồng bộ theo `R-01`.
+7. **Cập nhật `baseline-logs/05-DESIGN-MECHANISMS-AND-VIEWS.md` trên GitHub:** Tách `ScheduledJob` (`BackgroundJobSchedulerSystem`) và `FacultySyncTask` (`FacultyManagementSystem`) khỏi gói `Persistence` ở dòng 143 và bổ sung `FacultyManagementSystem` vào danh sách dùng `Scheduler & Async Execution Engine` ở dòng 149.

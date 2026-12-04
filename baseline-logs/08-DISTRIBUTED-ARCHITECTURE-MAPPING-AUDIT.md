@@ -186,48 +186,49 @@
 ```plantuml
 @startuml
 skinparam shadowing false
+skinparam packageBackgroundColor #FFFFEE
 skinparam linetype ortho
 
-package "Application" <<layer>> as App {
-  package "Web API" as WebAPI
-  package "User Activities" as UserAct
+package "Application" <<layer>> {
+  package "Web API"
+  package "User Activities"
 }
 
-package "Business Services" <<layer>> as Biz {
-  package "Persistence" as Pers
-  package "AuditLogSystem" <<subsystem>> as AuditSub
-  package "FileSecurityAndStorageSystem" <<subsystem>> as FileSub
-  package "NotificationSystem" <<subsystem>> as NotifSub
-  package "UniversityDBSystem" <<subsystem>> as UnivSub
-  package "FacultyManagementSystem" <<subsystem>> as FacSub
-  package "BackgroundJobSchedulerSystem" <<subsystem>> as BgSub
+package "Business Services" <<layer>> {
+  package "Persistence"
+  package "AuditLogSystem" <<subsystem>>
+  package "FileSecurityAndStorageSystem" <<subsystem>>
+  package "NotificationSystem" <<subsystem>>
+  package "UniversityDBSystem" <<subsystem>>
+  package "FacultyManagementSystem" <<subsystem>>
+  package "BackgroundJobSchedulerSystem" <<subsystem>>
 }
 
-package "Middleware" <<layer>> as Mid {
-  package "ORM & RDBMS Driver" as ORM
-  package "Security Framework" as SEC
-  package "Web Transport & JSON" as WEB
-  package "File Storage & Malware Scanner Engine" as FILE
-  package "HTTP & Mail Client" as HTTP
-  package "Scheduler & Async Execution Engine" as ASY
+package "Middleware" <<layer>> {
+  package "ORM & RDBMS Driver"
+  package "Security Framework"
+  package "Web Transport & JSON"
+  package "File Storage & Malware Scanner Engine"
+  package "HTTP & Mail Client"
+  package "Scheduler & Async Execution Engine"
 }
 
-App ..> ORM : transaction support
-WebAPI ..> SEC
-WebAPI ..> WEB
-UserAct ..> SEC
+"Application" ..> "ORM & RDBMS Driver" : transaction support
+"Web API" ..> "Security Framework"
+"Web API" ..> "Web Transport & JSON"
+"User Activities" ..> "Security Framework"
 
-Pers ..> ORM
-AuditSub ..> SEC
-FileSub ..> SEC
-FileSub ..> FILE
-NotifSub ..> WEB : SSE
-NotifSub ..> HTTP
-NotifSub ..> ASY
-UnivSub ..> HTTP
-FacSub ..> HTTP
-FacSub ..> ASY
-BgSub ..> ASY
+"Persistence" ..> "ORM & RDBMS Driver"
+"AuditLogSystem" ..> "Security Framework"
+"FileSecurityAndStorageSystem" ..> "Security Framework"
+"FileSecurityAndStorageSystem" ..> "File Storage & Malware Scanner Engine"
+"NotificationSystem" ..> "Web Transport & JSON" : SSE
+"NotificationSystem" ..> "HTTP & Mail Client"
+"NotificationSystem" ..> "Scheduler & Async Execution Engine"
+"UniversityDBSystem" ..> "HTTP & Mail Client"
+"FacultyManagementSystem" ..> "HTTP & Mail Client"
+"FacultyManagementSystem" ..> "Scheduler & Async Execution Engine"
+"BackgroundJobSchedulerSystem" ..> "Scheduler & Async Execution Engine"
 @enduml
 ```
 
@@ -286,15 +287,257 @@ end
 @enduml
 ```
 
-### 3.3. Chỉnh sửa nhỏ trên 3 sơ đồ còn lại (`Hình 2.1`, `Hình 2.5` / `2.2.3.2`, `Hình 2.6` / `2.2.3.3`)
-1. **Hình `2.1` (`image7.png` — Deployment Diagram):**
-   - Đổi nhãn đường nối `University DB System Node` ↔ `Application Server Node` thành `REST / HTTPS (Read-only academic data)` và kéo tách khỏi nhãn `HTTPS / SSE` để không bị chồng chữ.
-   - Đổi tiêu đề khung `Backup host (physical grouping)` thành `Independent Backup Host (Separate Fault Domain)` để làm rõ miền sự cố độc lập.
-2. **Hình `2.5` (Mục `2.2.3.2` — `image4.png` — Đồng bộ Khoa):**
-   - Đổi lifeline **`:Dich vu dong ca`** → **`:ScheduledJobHandler`** (hoặc `client : FacultyClient`).
-   - Thêm dấu `:` trước tên hệ thống ngoài/CSDL: `:MySQLServerProcess`, `:Faculty REST mock`.
-   - Đồng bộ tên trạng thái với `DM Hình 2.4.6c`: `2.2a. updateStatus(COMPLETED)` và `2.2c. updateStatus(FAILED_INTERVENTION_REQUIRED)`.
-3. **Hình `2.6` (Mục `2.2.3.3` — `image2.png` — Phân phối thông báo SSE/Email):**
-   - Thêm dấu `:` trước tên các lifeline ngoài: `:Browser (HTML/JS)`, `:MySQLServerProcess`, `:Mail Server`.
-4. **Hình `2.2` (`image8.png`) & Hình `2.3a` (`image5.png`):**
-   - Xóa các chữ cái alias (`P, A, B, M, W, UA, SA, SL, CA, DA, AA, I, R, D`) đang hiện trên tai gói để biểu đồ sạch chuẩn UML.
+### 3.3. Mã PlantUML chi tiết cho 5 sơ đồ còn lại (`Hình 2.1`, `Hình 2.2`, `Hình 2.3a`, `Hình 2.5`, `Hình 2.6`)
+
+#### 3.3.1. Hình `2.1` (Mục `2.1.1` — Deployment Diagram)
+- Đổi nhãn kết nối `University DB System Node` thành `REST / HTTPS\n(Read-only academic data)` và tách hướng nối để không chồng chữ `HTTPS / SSE`.
+- Đổi khung backup thành `Independent Backup Host (Separate Fault Domain)`.
+
+```plantuml
+@startuml
+skinparam shadowing false
+skinparam nodeBackgroundColor #FFFFEE
+skinparam artifactBackgroundColor #FFFFFF
+skinparam rectangleBackgroundColor #FFFFFF
+
+node "Administrator Workstation Node" <<device>> as AdminNode {
+  node "Web Browser\nAdminBrowserProcess" <<executionEnvironment>> as AdminBrowser
+}
+
+node "Client Node" <<device>> as ClientNode {
+  node "Web Browser\nClientBrowserProcess" <<executionEnvironment>> as ClientBrowser
+}
+
+note top of AdminBrowser : HTML/CSS/JS loaded from server
+note top of ClientBrowser : HTML/CSS/JS loaded from server
+
+node "Application Server Node" <<device>> as AppNode {
+  node "Java / Docker\nApplicationServerProcess" <<executionEnvironment>> as AppEnv {
+    artifact "NCKH-Backend.jar\nJava + static HTML/CSS/JS" as Jar
+  }
+  node "File Storage Node\nAttachment volume" <<storage resource>> as FileStorage
+  node "Malware Scanner Node\nClamAVProcess" <<executionEnvironment>> as ClamAV
+}
+
+node "Internal Database Node\nMySQLServerProcess" <<device>> as DBNode
+
+rectangle "Independent Backup Host\n(Separate Fault Domain)" as BackupHost {
+  node "Backup Execution Environment\nBackupProcess" <<executionEnvironment>> as BackupEnv
+  node "Backup Storage Node" <<storage resource>> as BackupStorage
+}
+
+node "University DB System Node\nREST mock" <<external system>> as UnivNode
+node "Faculty Management System Node\nREST mock (proposed)" <<external system>> as FacNode
+node "Mail Server Node" <<external system>> as MailNode
+node "Malware Signature Feed" <<external system>> as SigFeed
+
+AdminBrowser -- AppEnv : HTTPS / SSE
+ClientBrowser -- AppEnv : HTTPS / SSE
+
+AppEnv -left- UnivNode : REST / HTTPS\n(Read-only academic data)
+AppEnv -right- FacNode : REST / HTTPS
+AppEnv -right- MailNode : SMTP / TLS
+
+AppEnv -- DBNode : JDBC / TCP
+AppEnv ..> FileStorage : File I/O
+AppEnv -- ClamAV : clamd
+ClamAV -- SigFeed : Signature update
+
+BackupEnv ..> BackupStorage : Secure storage access
+BackupEnv -- DBNode : DB backup / restore
+BackupEnv -- FileStorage : Secure file backup / restore
+@enduml
+```
+
+#### 3.3.2. Hình `2.2` (Mục `2.2.1.1` — Biểu đồ các tầng kiến trúc)
+- Bỏ hoàn toàn các mã alias thừa (`P`, `A`, `B`, `M`) trên tai gói bằng cách khai báo trực tiếp không dùng alias ẩn.
+
+```plantuml
+@startuml
+skinparam shadowing false
+skinparam packageBackgroundColor #FFFFEE
+top to bottom direction
+
+package "Client Side" {
+  package "Presentation (HTML / CSS / JavaScript)" <<layer>>
+}
+
+package "Server Side" {
+  package "Application" <<layer>>
+  package "Business Services" <<layer>>
+  package "Middleware" <<layer>>
+}
+
+"Presentation (HTML / CSS / JavaScript)" ..> "Application" : HTTP API contract
+"Application" ..> "Business Services"
+"Business Services" ..> "Middleware"
+"Application" ..> "Middleware" : Web / Security / Transaction
+@enduml
+```
+
+#### 3.3.3. Hình `2.3a` (Mục `2.2.2.1` — Biểu đồ các gói kiến trúc chính)
+- Bỏ hoàn toàn các chữ viết tắt alias thừa (`P`, `W`, `UA`, `SA`, `SL`, `CA`, `DA`, `AA`, `I`, `R`, `D`) trên tai gói.
+
+```plantuml
+@startuml
+skinparam shadowing false
+skinparam packageBackgroundColor #FFFFEE
+top to bottom direction
+
+package "Presentation (HTML / CSS / JS)" <<layer>>
+
+package "Application" <<layer>> {
+  package "Web API"
+  package "User Activities"
+  package "Student Activities"
+  package "Student & Lecturer Activities"
+  package "Council Activities"
+  package "Dean Activities"
+  package "Admin Activities"
+}
+
+package "Business Services" <<layer>> {
+  package "ExternalSystemInterfaces"
+  package "Persistence"
+  package "Domain"
+}
+
+"Presentation (HTML / CSS / JS)" ..> "Web API" : HTTP API contract
+
+"Web API" ..> "User Activities"
+"Web API" ..> "Student Activities"
+"Web API" ..> "Student & Lecturer Activities"
+"Web API" ..> "Council Activities"
+"Web API" ..> "Dean Activities"
+"Web API" ..> "Admin Activities"
+
+"Application" ..> "ExternalSystemInterfaces"
+"Application" ..> "Persistence"
+"Application" ..> "Domain"
+"Persistence" ..> "Domain"
+@enduml
+```
+
+#### 3.3.4. Hình `2.5` (Mục `2.2.3.2` — Đồng bộ dữ liệu sang Khoa sau khi đóng ca)
+- Đổi `:Dich vu dong ca` → `:ScheduledJobHandler`, thêm dấu `:` cho `:MySQLServerProcess` và `:Faculty REST mock`, đồng bộ trạng thái `COMPLETED` và `FAILED_INTERVENTION_REQUIRED` với `DM Hình 2.4.6c`.
+
+```plantuml
+@startuml
+skinparam shadowing false
+skinparam participantBackgroundColor #FFFFEE
+skinparam databaseBackgroundColor #E6E6F2
+
+box "Application Server" #FFFFF5
+  participant ":ScheduledJobHandler" as ShiftSvc
+  participant "faculty : IFacultyManagementSystem" as FacSys
+  participant ":FacultySyncWorker" as Worker
+end box
+database ":MySQLServerProcess" as DB
+participant ":Faculty REST mock" as FacMock
+
+note over ShiftSvc : Triggered automatically on shift close\n(or RegistrationShiftManager on manual close)
+
+ShiftSvc -> DB : 1. Close shift / freeze approved snapshot (TX)
+ShiftSvc -> FacSys : 1.1. exportApprovedTopicsAndGroups(shift, topics)
+FacSys -> DB : 1.1.1. persist(FacultySyncTask + approvedPayload + idempotencyKey, PENDING)
+DB --> FacSys : taskStaged / Error
+FacSys --> ShiftSvc : taskId / Error
+
+alt All changes committed
+  ShiftSvc -> DB : 1.2. COMMIT (via Spring PlatformTransactionManager)
+  DB --> ShiftSvc : Committed
+
+  loop Due task / eligible retry
+    Worker -> DB : 2. atomicClaim(PENDING -> IN_PROGRESS)
+    DB --> Worker : FacultySyncTask(approvedPayload, idempotencyKey) / No task
+
+    opt Task claimed
+      Worker -> FacMock : 2.1. POST /faculty/sync (approvedPayload, idempotencyKey) [REST/HTTPS]
+      FacMock --> Worker : 200 OK / transient or 4xx error
+
+      alt Confirmed success (200 OK)
+        Worker -> DB : 2.2a. updateStatus(COMPLETED)
+      else Retryable failure (network / 5xx)
+        Worker -> DB : 2.2b. updateRetryCountAndNextRetryAt()
+      else Non-retryable failure (4xx contract error)
+        Worker -> DB : 2.2c. updateStatus(FAILED_INTERVENTION_REQUIRED)
+      end
+    end
+  end
+else Transaction failed
+  ShiftSvc -> DB : ROLLBACK (via Spring PlatformTransactionManager)
+  DB --> ShiftSvc : No committed task (nothing dispatched)
+end
+
+note over Worker, FacMock : Network call runs outside business lock;\nretrySync(taskId) reuses original approvedPayload & idempotencyKey.
+@enduml
+```
+
+#### 3.3.5. Hình `2.6` (Mục `2.2.3.3` — Phân phối thông báo qua SSE/Email và khôi phục kết nối)
+- Thêm dấu `:` trước tên các lifeline ngoài (`:Browser (HTML/JS)`, `:MySQLServerProcess`, `:Mail Server`) cho đúng chuẩn cú pháp Sequence Diagram UML.
+
+```plantuml
+@startuml
+skinparam shadowing false
+skinparam participantBackgroundColor #FFFFEE
+skinparam databaseBackgroundColor #E6E6F2
+
+participant ":Browser\n(HTML/JS)" as Browser
+box "Application Server" #FFFFF5
+  participant ":HTTP Endpoint" as Endpoint
+  participant ":NotificationClient" as Client
+  participant "notify : INotificationSystem" as NotifSys
+  participant ":NotificationWorker" as Worker
+  participant ":SSE Publisher" as SSE
+end box
+database ":MySQLServerProcess" as DB
+participant ":Mail Server" as Mail
+
+Browser -> Endpoint : 1. EventSource GET /api/notifications/stream (HTTPS / cookie)
+Endpoint -> Endpoint : Validate session & recipient
+
+break Invalid session
+  Endpoint --> Browser : HTTP 401 Reject connection
+end
+
+Endpoint -> SSE : 1.1. Register recipient connection
+SSE --> Browser : SSE stream opened
+
+Client -> NotifSys : 2. sendUserNotification(recipient, notification)
+NotifSys -> DB : 2.1. Stage Notification / NotificationRecipient / OutboxEvent
+NotifSys --> Client : Return (not delivered yet)
+
+alt Business transaction committed
+  Client -> DB : 2.2. COMMIT (via Spring)
+  Worker -> DB : 3. Claim committed OutboxEvent atomically
+  DB --> Worker : Event / Status
+
+  alt Not revoked / eligible
+    opt Web channel and valid session
+      Worker -> SSE : 3.1. Publish notification
+      SSE --> Browser : SSE event (notificationId)
+    end
+    opt Email channel
+      Worker -> Mail : 3.2. Send email (SMTP/TLS)
+      Mail --> Worker : Result / Error
+    end
+    Worker -> DB : 3.3. Save deliveryStatus / retryCount & nextRetryAt
+  else Revoked or already handled
+    Worker -> DB : Skip / mark closed
+  end
+else Business transaction failed
+  Client -> DB : ROLLBACK (via Spring)
+end
+
+opt SSE disconnected; valid session
+  Browser -> Endpoint : 4. Reconnect EventSource
+  Endpoint -> SSE : Register valid connection
+  Browser -> Endpoint : 4.1. fetch missed notifications (HTTPS)
+  Endpoint -> DB : Read authorized notifications (via Persistence)
+  DB --> Endpoint : Notification data
+  Endpoint --> Browser : JSON response
+  Browser -> Browser : Update HTML / deduplicate by notificationId
+end
+@enduml
+```
+

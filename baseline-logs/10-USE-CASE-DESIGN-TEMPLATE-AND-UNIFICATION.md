@@ -1,153 +1,147 @@
-# Baseline Log 10 — Bản mẫu Tài liệu Thiết kế Ca sử dụng (Use-Case Design) & Hợp nhất Mô hình (Assignment 3)
+# Baseline Log 10 — Bản mẫu Tài liệu Thiết kế Ca sử dụng (Use-Case Design) & Hợp nhất Mô hình (Assignment 3 — v1.2)
 
-> **Tài liệu đích:** `Thiết kế ca sử dụng` (Google Drive ID: `17ODy79qojWRnjP3bBUn1PxpvN8N0qIOhVNzEf0ZT_UU`, Nhóm 1 — ĐH Công nghệ, ĐHQGHN).
-> **Nguồn tham chiếu chuẩn hóa (Single Source of Truth):**
-> - **Kiến trúc đã chốt (4 tài liệu):** `DE` (`1gTrlX5qwtwRwCuwO_-DIl1jZknVmGQRhS5RjtAfS0rY`), `DM` (`1hWg4J012aq8aCc3NKENZb7O4Q5AWBzVF42zXj39NmwA`), `RT` (`1MCKFv0ur1OWIR7jy3gxs6TvHePnm9KyaylW68ByurA4`), `DA` (`1V9oz11RwuvxnnV54ekmqMjCASp2gsVEojOI0ghx1cwI`).
-> - **Phân tích 19 Ca sử dụng:** `Phân tích ca sử dụng` (`1xmKi8Gwgpxb8NV5C4qhTUlr2jfWiH8mWhwCx4U8mVWo`) & `baseline-logs/04-USE-CASE-ANALYSIS-19-REALIZATIONS.md`.
-> - **Bài giảng & Mẫu chuẩn RUP/UET:** `slide_11_UCDesign.pdf` (Lecture 11: Use-Case Design), `Eg_11_UCDesignSolutionRpt.pdf` (IBM Rational Payroll Solution), `11. Use Case Design.docx` (mẫu Nhóm 5), nhận xét giảng viên (`rut_kinh_nghiem.md`), và ghi chú trực tiếp trên Google Doc đích (`"chú ý bỏ các stereotype"`).
-> **Cấu trúc bộ Baseline Log Thiết kế Ca sử dụng (19/19 UC + 100% PlantUML plaintext):**
-> - **File này (`10-USE-CASE-DESIGN-TEMPLATE-AND-UNIFICATION.md`):** Khung bản mẫu tài liệu, Quy ước UML/PlantUML, Ma trận ánh xạ 19 UC, **Mục 3 (Hợp nhất Lớp, Hệ thống con & Phụ thuộc Gói)** + PlantUML Biểu đồ lớp hợp nhất & Phụ thuộc gói + Checkpoints.
-> - **`10a-UCD-UC2.1-TO-UC2.5.md`:** Thiết kế từng bước + thiết kế cuối (PlantUML Sequence & VOPC) cho **UC 2.1 – UC 2.5**.
-> - **`10b-UCD-UC2.6-TO-UC2.10.md`:** Thiết kế từng bước + thiết kế cuối (PlantUML Sequence & VOPC) cho **UC 2.6 – UC 2.10**.
-> - **`10c-UCD-UC2.11-TO-UC2.15.md`:** Thiết kế từng bước + thiết kế cuối (PlantUML Sequence & VOPC) cho **UC 2.11 – UC 2.15**.
-> - **`10d-UCD-UC2.16-TO-UC2.19.md`:** Thiết kế từng bước + thiết kế cuối (PlantUML Sequence & VOPC) cho **UC 2.16 – UC 2.19**.
+> **Tài liệu đích:** `Thiết kế ca sử dụng` (Google Drive ID: `17ODy79qojWRnjP3bBUn1PxpvN8N0qIOhVNzEf0ZT_UU`, bản mẫu cập nhật `1uJPJ43jUUlScFhgXwlkoBKHbDirBMTQS`, Nhóm 1 — ĐH Công nghệ, ĐHQGHN).
+> **Phiên bản:** `v1.2` (`05/12/2026`) — đã hoàn thiện toàn bộ các điểm rà soát `P1`/`P2` theo Rubric 4,5 điểm (`Danh_gia_Use_Case_Design_theo_rubric.docx`): chốt chữ ký canonical giữa Sequence ↔ VOPC ↔ Bảng 3.1–3.2, sửa chiều phụ thuộc `SecurityFilterChain`, tách `LoginOutcome`/`AuthResultDTO`, bổ sung `LoginAttemptTracker` & thu hồi phiên trong cùng TX DB, thống nhất enum `GUIDANCE_DOC`, bổ sung nhánh hủy ca (UC 2.15) & mở khóa/bảo vệ Admin duy nhất (UC 2.19), khóa đọc lại trạng thái trước ghi (UC 2.4, 2.6, 2.8, 2.10, 2.11, 2.12, 2.14, 2.15, 2.17, 2.18), kiểm tra membership/GVHD (UC 2.16) và nâng cấp Mục 3 Hợp nhất.
 
 ---
 
-## 1. Khung Bản mẫu Tài liệu `Thiết kế ca sử dụng` (Cấu trúc chuẩn chép vào Google Docs)
-
-Cấu trúc tài liệu kế thừa nguyên trang bìa, Lịch sử sửa đổi và Mục 1 đã khởi tạo trong `Thiết kế ca sử dụng` (`v1.0`), đồng thời hoàn thiện Mục 2, Mục 3 và Phụ lục theo đúng trình tự **5 bước Use-Case Design (Lecture 11, Slide 5)** và nhận xét giảng viên:
+## 1. Khung Bản mẫu Tài liệu `Thiết kế ca sử dụng`
 
 ```text
-Trang bìa & Mục lục & Lịch sử sửa đổi
+Trang bìa & Mục lục & Lịch sử sửa đổi (v1.0 -> v1.1 -> v1.2)
 1. Giới thiệu
    1.1. Mục đích
    1.2. Đối tượng dự kiến và đề xuất cách đọc
-   1.3. Phạm vi dự án (19 ca sử dụng trọng tâm; làm rõ 9 UC còn lại ở pha mở rộng)
+   1.3. Phạm vi dự án (19 ca sử dụng tiêu biểu; làm rõ 2 Form/View ngoài phạm vi 19 UC)
    1.4. Tài liệu tham khảo
-   1.5. Phương pháp và quy ước thiết kế ca sử dụng (5 bước tích hợp & quy chuẩn UML)
-2. Thiết kế hiện thực hóa 19 ca sử dụng theo từng bước tích hợp
-   2.1. Đăng nhập
-        2.1.1. Tích hợp phần tử thiết kế và giao diện hệ thống con
-        2.1.2. Tích hợp cơ chế Bảo mật (Security)
-        2.1.3. Tích hợp cơ chế Lưu trữ bền vững (Persistence)
-        2.1.4. Tích hợp cơ chế Phân tán (Distribution — Web API & DTO)
-        2.1.5. Thiết kế cuối cùng tích hợp tất cả (Luồng sự kiện thiết kế + Sequence + VOPC)
-   2.2. Tra cứu đề tài (các bước áp dụng -> Tích hợp tất cả)
-   ...
-   2.19. Quản lý người dùng (các bước áp dụng -> Tích hợp tất cả)
+   1.5. Phương pháp, quy ước thiết kế ca sử dụng & Ma trận 19 ca sử dụng
+        1.5.1. Quy ước mô hình hóa UML & PlantUML bắt buộc
+        1.5.2. Mẫu tương tác bảo mật dùng chung (Protected HTTP Request)
+        1.5.3. Ma trận ánh xạ và lộ trình tích hợp 19 ca sử dụng tiêu biểu
+2. Thiết kế hiện thực hóa 19 ca sử dụng theo từng bước tích hợp (2.1 -> 2.19)
 3. Hợp nhất lớp, hệ thống con và phụ thuộc gói (Unify Classes and Subsystems)
-   3.1. Bảng hợp nhất các phần tử thiết kế, thuộc tính và phương thức sau 19 ca sử dụng
+   3.1. Bảng hợp nhất chữ ký canonical (Web API Controller, Manager, Persistence & DTO biên)
    3.2. Biểu đồ lớp thiết kế hợp nhất từ 19 VOPC (Consolidated Design Class Diagram)
-   3.3. Biểu đồ phụ thuộc gói sau Thiết kế ca sử dụng & đối chiếu kiến trúc
-   3.4. Danh mục kiểm chuẩn Use-Case Design (Checkpoints theo Slide 38–39 & 44)
-Phụ lục: Danh mục hình ảnh & bảng biểu
+   3.3. Biểu đồ phụ thuộc gói và Ma trận phụ thuộc có căn cứ lớp
+   3.4. Đánh giá kiểm chuẩn Use-Case Design dựa trên bằng chứng (Checkpoints)
+Phụ lục: Danh mục hình ảnh biểu đồ thiết kế
 ```
-
-> **Lưu ý trình bày (từ `rut_kinh_nghiem.md`):**
-> - Dùng cụm **"Thiết kế hành vi / hiện thực hóa ca sử dụng"** thay vì "Thiết kế biểu đồ tuần tự".
-> - Tiêu đề **Bảng** đặt **phía trên** bảng; tiêu đề **Hình** đặt **phía dưới** hình; mọi hình/bảng đều đánh số và được trích dẫn diễn giải trong văn bản.
-> - **Biểu đồ VOPC đặt ngay sau Biểu đồ tuần tự** trong từng bước của từng ca sử dụng.
-> - Thống nhất ngôn ngữ: lời diễn giải bằng tiếng Việt chuẩn mực; tên lớp, giao diện, thuộc tính, phương thức (`camelCase`) và thông điệp trên sơ đồ dùng tiếng Anh nhất quán với `DE`/`DM`/`RT`/`DA`, tránh trộn lẫn Việt–Anh trong cùng một tên hàm.
 
 ---
 
-## 2. Quy ước Mô hình hóa UML & PlantUML Bắt buộc (Tránh 100% lỗi thường gặp)
+## 2. Quy ước Mô hình hóa UML & PlantUML Bắt buộc (Mục 1.5.1 & 1.5.2)
+
+### 2.1. Quy ước mô hình hóa UML & PlantUML bắt buộc
+
+Trong tài liệu này, nhóm cụ thể hóa **5 hoạt động cốt lõi của Use-Case Design theo Lecture 11 (slide 5)** (*Describe interaction among design objects*, *Simplify sequence diagrams using subsystems*, *Describe persistence-related behavior*, *Refine the flow of events description*, *Unify classes and subsystems*) thành **5 lượt tích hợp tăng dần** (*Giao diện hệ thống con → Bảo mật → Lưu trữ bền vững & Giao dịch/Đồng thời → Phân tán Web API/DTO → Thiết kế cuối cùng tích hợp tất cả*), tuân thủ 8 quy ước bắt buộc sau:
 
 | # | Quy tắc bắt buộc | Cơ sở tham chiếu | Cách áp dụng trong toàn bộ bộ PlantUML `10a`–`10d` |
 | :-: | :--- | :--- | :--- |
-| **Q1** | **Bỏ toàn bộ stereotype phân tích** (`<<boundary>>`, `<<control>>`, `<<entity>>`) | Comment Google Doc `"chú ý bỏ các stereotype"` + `rut_kinh_nghiem.md` | Trên cả Sequence Diagram và VOPC, lớp thiết kế chỉ ghi tên lớp (kèm `(from Package)` trên VOPC). **Chỉ giữ `<<Interface>>`** cho 6 giao diện hệ thống con (`I*System`). |
-| **Q2** | **Đối tượng trên Sequence Diagram phải có dấu hai chấm `:` trước tên lớp** | `rut_kinh_nghiem.md` + `Eg_11` | Khai báo `participant ":SignInForm" as Form`, `participant ":AuthenticationManager" as Mgr`, `participant ":UserDB" as UserDB`, `participant ":IAuditLogSystem" as IAudit`... (trừ `actor`). |
-| **Q3** | **Subsystem chỉ biểu diễn bằng Interface; KHÔNG vẽ mũi tên đi ra từ Interface** | Lecture 11 Slide 11, 27, 44 + `rut_kinh_nghiem.md` | Chỉ dùng `:IUniversityDBSystem`, `:IFacultyManagementSystem`, `:INotificationSystem`, `:IFileSecurityAndStorageSystem`, `:IBackgroundJobSchedulerSystem`, `:IAuditLogSystem`. **Tuyệt đối không** đưa lớp cài đặt `*System` vào Sequence của Use-Case Design và **không** vẽ lời gọi đi ra từ `:I*System` (xử lý bên trong thuộc *Subsystem Design*). |
-| **Q4** | **KHÔNG đưa lớp `Database` / `MySQL` trực tiếp vào Use-Case Design** | `rut_kinh_nghiem.md` + `Eg_11` (`PayrollDBManager`) | Mọi truy xuất dữ liệu đi qua 6 lớp Persistence đã định nghĩa: `UserDB`, `ResearchTopicDB`, `EvaluationDB`, `InteractionDB`, `AdminDB`, `AttachmentDB`. |
-| **Q5** | **Tên phương thức dùng chuẩn `camelCase` thiết kế, bỏ `// responsibility()`** | `rut_kinh_nghiem.md` + Lecture 11 | Bỏ hoàn toàn tiền tố phân tích `// ...()`. Mọi operation bắt đầu bằng chữ cái thường (ví dụ: `login(username, password)`, `approveRegistration(registrationId)`), kèm kiểu tham số và kiểu trả về trên VOPC. |
-| **Q6** | **Phân tán theo Web API (`DA`), KHÔNG dùng `java.rmi` / `UnicastRemoteObject`** | `DA` Mục 2.2 (`P0069`) | Trình duyệt HTML5/CSS3/JS (`*Form`) gửi `Fetch API` HTTPS/JSON (hoặc `multipart/form-data`) kèm cookie `HttpOnly` + CSRF token tới `*ApiController` (`Application::Web API`) ánh xạ DTO biên → gọi `*Manager` nội bộ trong cùng JVM. |
-| **Q7** | **Nhất quán tuyệt đối Sequence ↔ VOPC, không có đối tượng riêng rẽ** | `rut_kinh_nghiem.md` + Lecture 11 Slide 39 | Mọi lớp xuất hiện trong Sequence đều có mặt trên VOPC tương ứng kèm quan hệ (`-->`, `..>`, aggregation/composition), bội số (`1`, `0..1`, `0..*`), vai trò và đúng tập operation đã được gọi. |
-| **Q8** | **Tuân thủ 100% các quyết định kiến trúc `R-01`–`R-13`, `A1`–`A4`, `B2`–`B4`** | `DE`, `DM`, `RT`, `DA` (bản đã chốt) | Đăng nhập dùng `UserDB` + `AuthenticationProvider (BCrypt)` (`R-01`), khóa 30p/5 lần/5p (`R-02`), `ClamAV` đồng bộ cho 4 Manager kể cả `GradeAppealManager` (`R-03`), RBAC `Account–AccountRole–Role` (`R-04`), Audit `REQUIRED`/`REQUIRES_NEW` (`R-05`), khóa `Account(SV) → ResearchTopic` + `refresh` + `StudentPeriodMembership` (`R-07`, `B2`), `lockEvaluationRound` + `@Version` + `finalDefenseScore` (`R-08`), tải tệp có nhánh `403/404` (`B4`), `SessionTokenStore` lưu bảng phiên MySQL + đóng SSE khi thu hồi (`A1–A3`). |
+| **Q1** | **Bỏ toàn bộ stereotype phân tích** (`<<boundary>>`, `<<control>>`, `<<entity>>`) | Comment Google Doc `"chú ý bỏ các stereotype"` + `rut_kinh_nghiem.md` | Lớp thiết kế không mang stereotype phân tích; chỉ giữ `<<Interface>>` cho 6 giao diện hệ thống con và nhãn gói `(from ...)` trên VOPC. |
+| **Q2** | **Đối tượng trên Sequence Diagram có dấu hai chấm `:` trước tên lớp** | `rut_kinh_nghiem.md` + `Eg_11` | Khai báo `":SignInForm"`, `":AuthenticationManager"`, `":UserDB"`, `":IAuditLogSystem"`... (trừ `actor`). |
+| **Q3** | **Subsystem chỉ biểu diễn bằng Interface; KHÔNG vẽ mũi tên đi ra từ Interface** | Lecture 11 Slide 11, 27, 44 | Chỉ gọi vào 6 `<<Interface>>` (`I*System`); mũi tên đứt nét trả kết quả không phải lời gọi đi ra; chi tiết bên trong (MySQL/ClamAV/SMTP/worker) để sang *Subsystem Design*. |
+| **Q4** | **KHÔNG đưa lớp `Database` / `MySQL` trực tiếp vào Use-Case Design** | `rut_kinh_nghiem.md` + `Eg_11` | Mọi thao tác đọc/ghi đi qua 5 lớp Persistence trực tiếp (`UserDB`, `ResearchTopicDB`, `EvaluationDB`, `InteractionDB`, `AdminDB`); riêng `AttachmentDB` được đóng gói bên trong `FileSecurityAndStorageSystem` (*Subsystem Design*). |
+| **Q5** | **Chữ ký `camelCase` đồng nhất tuyệt đối giữa Sequence ↔ VOPC ↔ Bảng 3.1–3.2** | Rubric Review `P1` | Bỏ `// responsibility()`. Tên hàm, số/kiểu tham số, kiểu trả về khớp 1-1. Hàm trả `void` không đặt tên biến kết quả giả trên mũi tên trả về (`--> : void`). |
+| **Q6** | **Phân tán theo Web API (`DA`), KHÔNG dùng `java.rmi`; giữ đúng chiều phụ thuộc tầng** | `DA` Mục 2.2 + Rubric Review `P1` | Trình duyệt HTML5/CSS3/JS (`*Form`) gửi `Fetch API` HTTPS/JSON hoặc `multipart/form-data` tới `*ApiController`. Trên VOPC, **không** vẽ association ngược `SecurityFilterChain --> *ApiController` (vi phạm chiều `Middleware → Application`); biểu diễn `*ApiController ..> SecurityFilterChain : protected by` và không đặt bội số trên mũi tên dependency (`..>`). |
+| **Q7** | **Tách biệt DTO biên (`Web API`) với truy vấn/thực thể (`Business Services`)** | Rubric Review `P2` | `*DB` chỉ nhận tiêu chí truy vấn thuộc `Business Services` (`TopicSearchCriteria`, `AccountFilter`) và trả thực thể/trang thực thể (`Page<ResearchTopic>`, `Page<Account>`); Manager/Controller ánh xạ sang DTO biên (`TopicSummaryDTO`, `AuthResultDTO`), tuyệt đối không tuần tự hóa `passwordHash` hoặc `finalDefenseScore` trước `resultPublishDate`. |
+| **Q8** | **Kiểm tra trạng thái & quyền dưới khóa; tuân thủ `R-01`–`R-13`, `A1`–`A4`, `B2`–`B4`** | `DE`, `DM`, `RT`, `DA` + Rubric Review `P1` | Mọi đường cập nhật cùng tài nguyên dùng chung giao thức khóa/phiên bản (`SELECT ... FOR UPDATE` + `refresh`, `@Version`, `UNIQUE`); enum `AttachmentType` chuẩn gồm `CV`, `PROGRESS_REPORT`, `GUIDANCE_DOC`, `APPEAL_EVIDENCE`; kiểm tra liên kết `fileId` thuộc đúng đối tượng khi tải tệp (`401/403/404`). |
+
+### 2.2. Mẫu tương tác bảo mật dùng chung (`Protected HTTP Request`)
+
+Để tránh lặp lại cơ học các nhánh `401 Unauthorized` / `403 CSRF Invalid` / `403 Forbidden (RBAC)` trên hàng trăm khung nhìn mà vẫn đảm bảo chặt chẽ ngữ nghĩa bảo mật, tất cả các yêu cầu HTTP tới endpoint yêu cầu xác thực trong Mục 2 đều đi qua cơ chế chuẩn sau:
+1. Trình duyệt gửi yêu cầu HTTPS kèm cookie `NCKH_SESSION` (`HttpOnly; Secure; SameSite=Lax`) và header `X-CSRF-TOKEN` (đối với `POST`/`PUT`/`PATCH`/`DELETE`).
+2. `SecurityFilterChain` xác thực CSRF token và gọi `SessionTokenStore.validate(opaqueToken)` (truy vấn bảng phiên MySQL kèm kiểm tra trạng thái `ACTIVE`, vai trò hiệu lực hiện hành và chính sách 30 phút không hoạt động — *sliding idle timeout*, cập nhật `lastAccessedAt` khi hợp lệ).
+3. Nếu phiên hết hạn/bị thu hồi → trả ngay `HTTP 401 Unauthorized`; nếu CSRF không hợp lệ hoặc vai trò không thỏa `@PreAuthorize(...)` → ghi `IAuditLogSystem.recordImmutableLog(...)` (`Propagation.REQUIRES_NEW`) và trả ngay `HTTP 403 Forbidden`.
+4. Nếu hợp lệ → thiết lập `SecurityContext` cho luồng `HttpRequestThread`, chuyển tiếp runtime qua `DispatcherServlet` tới `*ApiController` tương ứng và luôn gọi `clearSecurityContext()` trong khối `finally`.
 
 ---
 
-## 3. Ma trận Ánh xạ & Lộ trình Tích hợp cho 19 Ca sử dụng Tiêu biểu
+## 3. Ma trận Ánh xạ & Lộ trình Tích hợp cho 19 Ca sử dụng Tiêu biểu (Mục 1.5.3)
 
-Bảng dưới đây là bản đồ tổng thể kết nối **19 Ca sử dụng Phân tích (`UC 2.1`–`UC 2.19`)** với các phần tử thiết kế, các bước tích hợp và vị trí file log PlantUML chi tiết:
+| UC | Tên Ca sử dụng | Tác nhân | Boundary (`Presentation`) | Web API (`Application::Web API`) | Control (`Application`) | Persistence (`*DB`) | Subsystem Interfaces (`I*System`) | Cơ chế tích hợp trọng tâm | File Log |
+| :-: | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :-: |
+| **2.1** | Đăng nhập | Mọi người dùng | `SignInForm` | `AuthApiController` | `AuthenticationManager` | `UserDB` | `IAuditLogSystem` | `AuthenticationProvider (BCrypt)`, `LoginAttemptTracker` (đếm IP/username khi Account không tồn tại), `SessionTokenStore` (MySQL 30p sliding), tách `LoginOutcome` vs `AuthResultDTO`, `REQUIRES_NEW`, `401` lỗi chung, SSE sau đăng nhập (`R-01`, `R-02`) | `10a` |
+| **2.2** | Tra cứu đề tài | Mọi người dùng | `TopicSearchForm` | `TopicCatalogApiController` | `TopicCatalogManager` | `ResearchTopicDB`, `UserDB` | `IFileSecurityAndStorageSystem` | Lọc công khai chỉ đề tài đã duyệt, ẩn `finalDefenseScore` trước `resultPublishDate`, `Page<ResearchTopic>` → `Page<TopicSummaryDTO>`, tải tệp kiểm tra `fileId` thuộc `topicId` + `401/403/404` (`B4`) | `10a` |
+| **2.3** | Quản lý hồ sơ cá nhân | Sinh viên | `StudentProfileForm` | `StudentProfileApiController` | `StudentProfileManager` | `UserDB` | `IUniversityDBSystem`, `IFileSecurityAndStorageSystem`, `IAuditLogSystem` | Tách `GET` chỉ đọc và `POST /sync` đồng bộ (REST ngoài TX, local TX chỉ ghi trường học vụ hợp lệ), quét `CV` ≤ 5 MB đồng bộ fail-closed + dọn tệp mồ côi khi rollback (`R-03`, `B4`) | `10a` |
+| **2.4** | Đăng ký đề tài | Sinh viên | `TopicRegistrationForm` | `TopicRegistrationApiController` | `TopicRegistrationManager` | `ResearchTopicDB`, `UserDB` | `INotificationSystem`, `IAuditLogSystem` | `Idempotency-Key` phạm vi `(studentId, operation, key)` + `UNIQUE` + so khớp `topicId`, khóa/đọc trạng thái ca & đề tài phối hợp UC 2.8 & 2.15, Outbox + Audit cùng TX | `10a` |
+| **2.5** | Nộp báo cáo | Sinh viên | `ReportSubmissionForm` | `ProgressReportApiController` | `ReportTrackingManager` | `ResearchTopicDB` | `IFileSecurityAndStorageSystem`, `INotificationSystem`, `IAuditLogSystem` | Kiểm tra `reportType`/mốc, quyền thành viên & giờ server gắn `ON_TIME`/`LATE`, quét `PROGRESS_REPORT` ≤ 50 MB đồng bộ fail-closed + dọn tệp mồ côi khi rollback (`R-03`) | `10a` |
+| **2.6** | Khiếu nại điểm | Sinh viên | `GradeAppealSubmissionForm` | `GradeAppealApiController` | `GradeAppealManager` | `EvaluationDB`, `ResearchTopicDB` | `IFileSecurityAndStorageSystem`, `INotificationSystem`, `IAuditLogSystem` | Khóa `ResearchTopic` chống tạo 2 đơn đồng thời (`UNIQUE(topicId)` đang mở), kiểm tra đã công bố + cửa sổ 7 ngày làm việc + thành viên nhóm, quét `APPEAL_EVIDENCE` (`R-03`, `R-05`) | `10b` |
+| **2.7** | Đề xuất đề tài nghiên cứu | Giảng viên | `TopicProposalForm` | `TopicCatalogApiController` | `TopicCatalogManager` | `ResearchTopicDB`, `UserDB` | `IFileSecurityAndStorageSystem`, `INotificationSystem`, `IAuditLogSystem` | Kiểm tra đợt mở theo giờ server & chỉ tiêu `1–5 SV`, quét tệp **`GUIDANCE_DOC`** (`DE 2.4.2`), lưu `PENDING_APPROVAL` + thông báo Hội đồng + Audit cùng TX (`R-05`) | `10b` |
+| **2.8** | Phê duyệt sinh viên | Giảng viên | `ApplicantApprovalForm` | `TopicRegistrationApiController` | `TopicRegistrationManager` | `ResearchTopicDB` | `INotificationSystem`, `IAuditLogSystem` | Khóa bi quan thứ tự `Account(SV) → ResearchTopic` + `refresh` (`B2`), **đọc lại & kiểm tra `reg.status == PENDING`, quyền GVHD, ca/đợt hợp lệ**, `StudentPeriodMembership` `UNIQUE(studentId, periodId)` (`R-07`), nhánh từ chối có khóa & kiểm tra trạng thái, `FULL_QUOTA` + thông báo đơn bị hủy | `10b` |
+| **2.9** | Theo dõi báo cáo | Giảng viên | `ReportTrackingForm` | `ProgressReportApiController` | `ReportTrackingManager` | `ResearchTopicDB` | `IFileSecurityAndStorageSystem`, `INotificationSystem`, `IAuditLogSystem` | Kiểm tra quyền GVHD + liên kết `fileId` thuộc `reportId` (`403/404`), kiểm tra trạng thái cho phép sửa điểm quá trình, chống nhắc hạn trùng lặp (cooldown), bảo toàn lịch sử + Audit | `10b` |
+| **2.10** | Phê duyệt đề tài | Hội đồng khoa | `TopicApprovalForm` | `EvaluationApiController` | `CouncilEvaluationManager` | `ResearchTopicDB` | `INotificationSystem`, `IAuditLogSystem` | Khóa `ResearchTopic` (`findTopicByIdForUpdate`) kiểm tra `PENDING_APPROVAL` & chống tự duyệt dưới khóa đảm bảo duy nhất 1 kết quả cuối, khóa trường cốt lõi `isCoreLocked = true` + Audit + thông báo | `10b` |
+| **2.11** | Đánh giá đề tài | Hội đồng khoa | `DefenseEvaluationForm` | `EvaluationApiController` | `CouncilEvaluationManager` | `EvaluationDB`, `ResearchTopicDB` | `IFileSecurityAndStorageSystem`, `IAuditLogSystem` | **Khóa `lockEvaluationRound(topicId)` TRƯỚC** rồi mới đọc phân công & trạng thái dưới khóa, `@Version` theo `dto.version` + `flush()`, tổng hợp `finalDefenseScore` khi đủ 100% thành viên hợp lệ duy nhất, ẩn điểm trước `resultPublishDate`, tải báo cáo kiểm tra `fileId` thuộc `topicId` (`R-08`, `B2`, `B4`) | `10c` |
+| **2.12** | Phúc khảo | Hội đồng khoa | `AppealResolutionForm` | `GradeAppealApiController` | `GradeAppealManager` | `EvaluationDB`, `ResearchTopicDB` | `IFileSecurityAndStorageSystem`, `INotificationSystem`, `IAuditLogSystem` | Khóa `GradeAppeal` (`findAppealByIdForUpdate`), kiểm tra hội đồng phúc khảo & `fileId` thuộc `appealId`, tạo `EvaluationRecord (APPEAL)` mới giữ nguyên điểm cũ; **hỗ trợ quy tắc tổng hợp nhiều thành viên hội đồng phúc khảo** trước khi chuyển `RESOLVED` | `10c` |
+| **2.13** | Lên lịch trình các đợt NCKH | Trưởng khoa | `PeriodScheduleForm` | `ScheduleAndCouncilApiController` | `ScheduleAndCouncilManager` | `ResearchTopicDB` | `IBackgroundJobSchedulerSystem`, `INotificationSystem`, `IAuditLogSystem` | Kiểm tra mốc tuần tự theo múi giờ `Asia/Ho_Chi_Minh` & lịch ngày làm việc, lưu đợt + `schedulePhaseGateJobs` + `scheduleReportDeadlineJob` + thông báo + Audit cùng TX (`R-05`) | `10c` |
+| **2.14** | Phân công hội đồng | Trưởng khoa | `CouncilAssignmentForm` | `ScheduleAndCouncilApiController` | `ScheduleAndCouncilManager` | `EvaluationDB`, `ResearchTopicDB`, `UserDB` | `INotificationSystem`, `IAuditLogSystem` | **Khóa `lockEvaluationRound(topicId)`** phối hợp UC 2.11/2.12, chống xung đột lợi ích (GVHD ≠ HĐ; HĐ phúc khảo ≠ HĐ sơ khảo) & chống phân công trùng (`UNIQUE`), kiểm tra trạng thái đề tài/phúc khảo + Audit (`R-05`) | `10c` |
+| **2.15** | Quản lý ca đăng ký | Quản trị viên | `RegistrationShiftManagementForm` | `AdminShiftApiController` | `RegistrationShiftManager` | `ResearchTopicDB` | `IBackgroundJobSchedulerSystem`, `IFacultyManagementSystem`, `INotificationSystem`, `IAuditLogSystem` | Đủ **4 nhánh Create / Cancel / Close / Retry**: kiểm tra đợt khi tạo, khóa ca + tăng `scheduleVersion` khi hủy, khóa ca + `findApprovedTopicsAndGroupsForShift` + `exportApprovedTopicsAndGroups` trong cùng TX đóng ca (HTTP chạy sau commit trên worker), `retrySync` requeue tác vụ hợp lệ (`R-12`) | `10c` |
+| **2.16** | Đặt lịch hẹn | Sinh viên | `AppointmentBookingForm` | `AppointmentApiController` | `AppointmentCoordinator` | `InteractionDB`, `ResearchTopicDB`, `UserDB` | `INotificationSystem` | **Bổ sung kiểm tra `existsMembershipWithSupervisor(studentId, lecturerId)`** (đúng nhóm & đúng GVHD), kiểm tra thời điểm tương lai & chống trùng lịch `CONFIRMED`, lưu `PENDING` + thông báo | `10d` |
+| **2.17** | Quản lý đề tài hướng dẫn | Giảng viên | `TopicSupervisionForm` | `TopicCatalogApiController` | `TopicCatalogManager` | `ResearchTopicDB` | `IFileSecurityAndStorageSystem`, `IAuditLogSystem` | Khóa đề tài (`findTopicByIdForUpdate`), bảo vệ trường cốt lõi bằng **whitelist** khi `isCoreLocked == true` (không tin DTO), quét **`GUIDANCE_DOC`** (`DE 2.4.2`) + xử lý lỗi upload/dọn tệp mồ côi + Audit | `10d` |
+| **2.18** | Quản lý lịch hẹn | Giảng viên | `AppointmentManagementForm` | `AppointmentApiController` | `AppointmentCoordinator` | `InteractionDB` | `IBackgroundJobSchedulerSystem`, `INotificationSystem` | Khóa `Appointment` (`findAppointmentByIdForUpdate`), guard chặt `PENDING→CONFIRMED/REJECTED`, `CONFIRMED→CANCELLED`, kiểm tra quá hạn & xung đột lịch, tạo/hủy job nhắc 30p cùng TX | `10d` |
+| **2.19** | Quản lý người dùng | Quản trị viên | `UserAccountManagementForm` | `UserAccountApiController` | `UserAccountManager` | `UserDB` | `INotificationSystem`, `IAuditLogSystem` | Đủ nhánh `updateRoles` / `lockAccount` / `unlockAccount` (kèm `listAccounts`), **kiểm tra nguyên tử `countActiveAdmins()` không gỡ/khóa ADMIN duy nhất**, thu hồi bản ghi phiên MySQL **trong cùng TX DB** (`revokeDbSessionsInTx`) + `afterCommit` đóng SSE (`notifyCloseSseConnections`) kèm xử lý lỗi callback (`R-04`, `R-12`, `A3`) | `10d` |
 
-| UC | Tên Ca sử dụng | Tác nhân chính | Boundary (Presentation) | Web API (`Application::Web API`) | Control (`Application`) | Persistence (`*DB`) | Subsystem Interfaces (`I*System`) | Cơ chế tích hợp nổi bật | File Log |
-| :-: | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **2.1** | Đăng nhập | Mọi người dùng | `SignInForm` | `AuthApiController` | `AuthenticationManager` | `UserDB` | `IAuditLogSystem` | `AuthenticationProvider (BCrypt)`, `SessionTokenStore` (MySQL, 30p sliding, cookie `HttpOnly`), khóa 5 lần/5p → 30p, `REQUIRES_NEW`, lỗi chung `401` (`R-01`, `R-02`, `A1–A3`) | `10a` |
-| **2.2** | Tra cứu đề tài | Mọi người dùng | `TopicSearchForm` | `TopicCatalogApiController` | `TopicCatalogManager` | `ResearchTopicDB`, `UserDB` | `IFileSecurityAndStorageSystem` | Phân trang tra cứu chỉ đọc; xem chi tiết + tải tài liệu qua `retrieveAttachment` kèm nhánh từ chối `403/404` (`B4`) | `10a` |
-| **2.3** | Quản lý hồ sơ cá nhân | Sinh viên | `StudentProfileForm` | `StudentProfileApiController` | `StudentProfileManager` | `UserDB` | `IUniversityDBSystem`, `IFileSecurityAndStorageSystem`, `IAuditLogSystem` | Đồng bộ học vụ chỉ đọc từ `IUniversityDBSystem`, lưu `StudentProfile` trong local TX sau khi nhận phản hồi (`B4`), quét CV ≤ 5 MB đồng bộ (`R-03`) | `10a` |
-| **2.4** | Đăng ký đề tài | Sinh viên | `TopicRegistrationForm` | `TopicRegistrationApiController` | `TopicRegistrationManager` | `ResearchTopicDB`, `UserDB` | `INotificationSystem`, `IAuditLogSystem` | Kiểm tra ca mở + chỉ tiêu + hồ sơ + idempotency key + chống đăng ký trùng; tạo đơn `PENDING` + Outbox trong `@Transactional` | `10a` |
-| **2.5** | Nộp báo cáo | Sinh viên | `ReportSubmissionForm` | `ProgressReportApiController` | `ReportTrackingManager` | `ResearchTopicDB` | `IFileSecurityAndStorageSystem`, `INotificationSystem`, `IAuditLogSystem` | Quét tệp ≤ 50 MB đồng bộ (`ClamAV`), đối chiếu hạn theo đồng hồ máy chủ gắn nhãn `ON_TIME`/`LATE`, lưu `ProgressReport` + Outbox + Audit | `10a` |
-| **2.6** | Khiếu nại điểm | Sinh viên | `GradeAppealSubmissionForm` | `GradeAppealApiController` | `GradeAppealManager` | `EvaluationDB`, `ResearchTopicDB` | `IFileSecurityAndStorageSystem`, `INotificationSystem`, `IAuditLogSystem` | Kiểm tra cửa sổ 07 ngày làm việc từ `resultPublishDate`, **bổ sung quét tệp minh chứng (`R-03`)**, chuyển `ResearchTopic → UNDER_APPEAL`, Audit (`R-05`) | `10b` |
-| **2.7** | Đề xuất đề tài nghiên cứu | Giảng viên | `TopicProposalForm` | `TopicCatalogApiController` | `TopicCatalogManager` | `ResearchTopicDB` | `IFileSecurityAndStorageSystem`, `INotificationSystem`, `IAuditLogSystem` | Kiểm tra đợt mở, ràng buộc chỉ tiêu `1–5 SV`, quét tệp đề cương (nếu đính kèm), lưu `PENDING_APPROVAL`, thông báo Hội đồng + Audit (`R-05`) | `10b` |
-| **2.8** | Phê duyệt sinh viên | Giảng viên | `ApplicantApprovalForm` | `TopicRegistrationApiController` | `TopicRegistrationManager` | `ResearchTopicDB`, `UserDB` | `INotificationSystem`, `IAuditLogSystem` | **Khóa bi quan thứ tự cố định `Account(SV) → ResearchTopic` (`SELECT ... FOR UPDATE`) + `refresh` (`B2`)**, `StudentPeriodMembership` `UNIQUE(studentId, periodId)` (`R-07`), tự hủy đơn chờ khác & đóng `FULL_QUOTA`, Audit (`R-05`) | `10b` |
-| **2.9** | Theo dõi báo cáo | Giảng viên | `ReportTrackingForm` | `ProgressReportApiController` | `ReportTrackingManager` | `ResearchTopicDB` | `IFileSecurityAndStorageSystem`, `INotificationSystem`, `IAuditLogSystem` | Kiểm tra quyền GVHD sở hữu đề tài, tải báo cáo qua `retrieveAttachment` (`403/404` `B4`), ghi điểm quá trình + nhận xét hoặc gửi nhắc hạn + Audit | `10b` |
-| **2.10** | Phê duyệt đề tài | Hội đồng khoa | `TopicApprovalForm` | `EvaluationApiController` | `CouncilEvaluationManager` | `ResearchTopicDB` | `INotificationSystem`, `IAuditLogSystem` | Phê duyệt chuyển `APPROVED` + khóa trường cốt lõi (`isCoreLocked = true`) hoặc từ chối bắt buộc lý do; Audit + thông báo GVHD trong cùng `@Transactional` | `10b` |
-| **2.11** | Đánh giá đề tài | Hội đồng khoa | `DefenseEvaluationForm` | `EvaluationApiController` | `CouncilEvaluationManager` | `EvaluationDB`, `ResearchTopicDB` | `IFileSecurityAndStorageSystem`, `INotificationSystem`, `IAuditLogSystem` | Xem báo cáo cuối qua `retrieveAttachment`, **khóa lượt chấm `lockEvaluationRound(topicId)` + `@Version` + `UNIQUE(round, topicId, evaluatorId)`**, đạt 100% TV HĐ tính `finalDefenseScore` & chuyển `EVALUATED`, ẩn điểm trước `resultPublishDate` (`R-08`) | `10c` |
-| **2.12** | Phúc khảo | Hội đồng khoa | `AppealResolutionForm` | `GradeAppealApiController` | `GradeAppealManager` | `EvaluationDB`, `ResearchTopicDB` | `IFileSecurityAndStorageSystem`, `INotificationSystem`, `IAuditLogSystem` | Xem minh chứng qua `retrieveAttachment`, khóa bản ghi `GradeAppeal`, **tạo `EvaluationRecord` mới bảo toàn lịch sử điểm cũ**, cập nhật `finalDefenseScore` & trạng thái `RESOLVED`, Audit + thông báo SV | `10c` |
-| **2.13** | Lên lịch trình các đợt NCKH | Trưởng khoa | `PeriodScheduleForm` | `ScheduleAndCouncilApiController` | `ScheduleAndCouncilManager` | `ResearchTopicDB` | `IBackgroundJobSchedulerSystem`, `INotificationSystem`, `IAuditLogSystem` | Kiểm tra mốc thời gian tuần tự, công bố `ResearchPeriod`, gọi `schedulePhaseGateJobs` & `scheduleReportDeadlineJob`, phát thông báo toàn Khoa + Audit (`R-05`) | `10c` |
-| **2.14** | Phân công hội đồng | Trưởng khoa | `CouncilAssignmentForm` | `ScheduleAndCouncilApiController` | `ScheduleAndCouncilManager` | `EvaluationDB`, `ResearchTopicDB`, `UserDB` | `INotificationSystem`, `IAuditLogSystem` | Hỗ trợ cả phân công nghiệm thu (`ResearchTopic`) & phúc khảo (`GradeAppeal`), kiểm tra chống xung đột lợi ích (GVHD ≠ TV HĐ; HĐ phúc khảo ≠ HĐ sơ khảo), Audit (`R-05`) | `10c` |
-| **2.15** | Quản lý ca đăng ký | Quản trị viên | `RegistrationShiftManagementForm` | `AdminShiftApiController` | `RegistrationShiftManager` | `ResearchTopicDB` | `IBackgroundJobSchedulerSystem`, `IFacultyManagementSystem`, `INotificationSystem`, `IAuditLogSystem` | Tạo/hủy ca gọi `scheduleShiftJobs(shift)` (tăng `scheduleVersion`); đóng ca chốt danh sách + gọi `exportApprovedTopicsAndGroups` trong cùng TX đóng ca; hỗ trợ `retrySync(taskId)` (`R-12`) | `10c` |
-| **2.16** | Đặt lịch hẹn | Sinh viên | `AppointmentBookingForm` | `AppointmentApiController` | `AppointmentCoordinator` | `InteractionDB`, `UserDB` | `INotificationSystem` | Đọc lịch rảnh tham khảo của GVHD, kiểm tra nhóm đang tham gia đề tài hợp lệ, tạo `Appointment (PENDING)` + thông báo GVHD qua `INotificationSystem` | `10d` |
-| **2.17** | Quản lý đề tài hướng dẫn | Giảng viên | `TopicSupervisionForm` | `TopicCatalogApiController` | `TopicCatalogManager` | `ResearchTopicDB` | `IFileSecurityAndStorageSystem`, `IAuditLogSystem` | Kiểm tra quyền GVHD + `isCoreLocked` (chặn sửa trường cốt lõi sau khi duyệt), quét tệp tài liệu hướng dẫn (`ClamAV`), lưu cập nhật + Audit | `10d` |
-| **2.18** | Quản lý lịch hẹn | Giảng viên | `AppointmentManagementForm` | `AppointmentApiController` | `AppointmentCoordinator` | `InteractionDB` | `IBackgroundJobSchedulerSystem`, `INotificationSystem` | Xác nhận `CONFIRMED` → gọi `scheduleAppointmentReminder(appointment)` (nhắc trước 30p); hủy/từ chối bắt buộc lý do → gọi `cancelAppointmentReminder` (nếu đã xác nhận trước đó) + thông báo SV | `10d` |
-| **2.19** | Quản lý người dùng | Quản trị viên | `UserAccountManagementForm` | `UserAccountApiController` | `UserAccountManager` | `UserDB` | `INotificationSystem`, `IAuditLogSystem` | Sửa vai trò RBAC (`AccountRole` `UNIQUE(accountId, roleId)`) hoặc khóa/mở khóa tài khoản (bảo toàn lịch sử); **sau commit gọi `SessionTokenStore.revokeByAccountId(accountId)` + đóng SSE tức thời** (`R-04`, `R-12`, `A3`) | `10d` |
-
-> **Lưu ý về thứ tự từng bước tích hợp trong `10a`–`10d`:**
-> - **Bước 1 (`with Subsystem Interfaces`)** thay thế Analysis Classes bằng Design Classes + `I*System` interfaces.
-> - **Bước 2 (`with Security`)** tích hợp `SecurityFilterChain` + `SessionTokenStore` + `@PreAuthorize`/Object-level Auth + `IFileSecurityAndStorageSystem` (khi có tệp) + `IAuditLogSystem [REQUIRES_NEW]` (khi từ chối). *(Với UC chỉ có luồng tra cứu công khai như `2.2`, ghi rõ nhánh tìm kiếm không yêu cầu đăng nhập còn nhánh tải tài liệu kiểm tra phiên/quyền qua `IFileSecurityAndStorageSystem`.)*
-> - **Bước 3 (`with Persistence & Transaction`)** tích hợp các lớp `*DB`, `@Transactional`, khóa bi quan/lạc quan/`UNIQUE`/idempotency.
-> - **Bước 4 (`with Distribution — Web API & DTO`)** tích hợp `Fetch API` HTTPS/JSON/multipart → `*ApiController` (`Application::Web API`) + DTO biên + CSRF/Cookie `HttpOnly`.
-> - **Bước 5 (`Final Integrated Design`)** hợp nhất toàn bộ các bước trên vào **Mô tả luồng sự kiện thiết kế**, **Biểu đồ tuần tự thiết kế cuối cùng** và **Biểu đồ VOPC thiết kế cuối cùng**.
+> **Phạm vi 19/21 Form:** 19 lớp Form/View trong bảng trên tương ứng 1-1 với 19 ca sử dụng đã phân tích trong `Phân tích ca sử dụng`. Hai lớp ranh giới còn lại trong `DE` (`PeriodReportStatisticalView` và `SystemConfigAndErrorForm`) thuộc nhóm 9 ca sử dụng chưa phân tích (Báo cáo thống kê đợt NCKH, Cấu hình hệ thống, Báo cáo lỗi hệ thống) và sẽ được hiện thực hóa ở pha mở rộng.
 
 ---
 
-## 4. Mục 3 của Tài liệu Thiết kế Ca sử dụng — Hợp nhất Lớp, Hệ thống con & Phụ thuộc Gói (Unify Classes and Subsystems)
+## 4. Mục 3 của Tài liệu Thiết kế Ca sử dụng — Hợp nhất Lớp, Hệ thống con & Phụ thuộc Gói
 
-### 4.1. Bảng hợp nhất Phương thức Thiết kế sau 19 Ca sử dụng (Unification Summary)
+### 4.1. Bảng hợp nhất Chữ ký Canonical sau 19 Ca sử dụng
 
-#### Bảng 3.1 — Hợp nhất 11 Lớp Điều khiển (`Application`) và 11 Web API Controllers (`Application::Web API`)
+#### Bảng 3.1 — Hợp nhất Chữ ký Canonical: 11 Web API Controllers (`Application::Web API`) & 11 Lớp Điều khiển (`Application`)
 
-| Gói sở hữu (`Application`) | Web API Controller (`Application::Web API`) | Lớp Điều khiển (`Manager / Coordinator`) | Tập phương thức thiết kế hợp nhất (`camelCase`) |
-| :--- | :--- | :--- | :--- |
-| `User Activities` | `AuthApiController` | `AuthenticationManager` | `+login(username : String, password : String, ipAddress : String) : AuthResultDTO`<br>`+logout(token : String) : void`<br>`-checkTemporaryLock(username : String, ipAddress : String) : boolean`<br>`-validateAccessEligibility(account : Account) : boolean` |
-| `User Activities` | `TopicCatalogApiController` | `TopicCatalogManager` | `+searchTopics(criteria : TopicSearchCriteriaDTO, page : PageRequest) : Page<TopicSummaryDTO>`<br>`+getTopicDetail(topicId : String) : TopicDetailDTO`<br>`+downloadTopicAttachment(topicId : String, fileId : String) : FileData`<br>`+proposeTopic(lecturerId : String, dto : TopicProposalDTO, file : FileData) : ResearchTopic`<br>`+getSupervisedTopics(lecturerId : String) : List<ResearchTopic>`<br>`+updateSupervisedTopic(lecturerId : String, topicId : String, dto : TopicUpdateDTO, file : FileData) : ResearchTopic` |
-| `Student Activities` | `StudentProfileApiController` | `StudentProfileManager` | `+getOwnProfile(studentAccountId : String) : StudentProfileDTO`<br>`+syncAcademicInfo(studentAccountId : String) : StudentProfile`<br>`+updateStudentProfile(studentAccountId : String, dto : StudentProfileUpdateDTO, cvFile : FileData) : StudentProfile` |
-| `Student & Lecturer Activities` | `TopicRegistrationApiController` | `TopicRegistrationManager` | `+getOpenTopicsInShift(shiftId : String) : List<ResearchTopic>`<br>`+checkEligibility(studentId : String, shiftId : String, topicId : String) : EligibilityResultDTO`<br>`+submitRegistration(studentId : String, topicId : String, idempotencyKey : String) : TopicRegistration`<br>`+getPendingRegistrationsByLecturer(lecturerId : String) : List<TopicRegistration>`<br>`+approveStudentRegistration(lecturerId : String, registrationId : String) : TopicRegistration`<br>`+rejectStudentRegistration(lecturerId : String, registrationId : String, reason : String) : TopicRegistration` |
-| `Student & Lecturer Activities` | `ProgressReportApiController` | `ReportTrackingManager` | `+getSubmissionContext(studentId : String, topicId : String) : ReportContextDTO`<br>`+submitProgressReport(studentId : String, topicId : String, dto : ReportSubmitDTO, file : FileData) : ProgressReport`<br>`+getReportsBySupervisor(lecturerId : String, topicId : String) : List<ProgressReport>`<br>`+downloadReportFile(actorId : String, reportId : String, fileId : String) : FileData`<br>`+evaluateProgressReport(lecturerId : String, reportId : String, score : float, comment : String) : ProgressReport`<br>`+sendOverdueReminder(lecturerId : String, topicId : String) : void` |
-| `Student & Lecturer Activities` | `AppointmentApiController` | `AppointmentCoordinator` | `+getLecturerScheduleNote(lecturerId : String) : String`<br>`+bookAppointment(studentId : String, dto : AppointmentRequestDTO) : Appointment`<br>`+getPendingAppointments(lecturerId : String) : List<Appointment>`<br>`+confirmAppointment(lecturerId : String, appointmentId : String) : Appointment`<br>`+rejectAppointment(lecturerId : String, appointmentId : String, reason : String) : Appointment`<br>`+cancelAppointment(actorId : String, appointmentId : String, reason : String) : Appointment` |
-| `Council Activities` | `EvaluationApiController` | `CouncilEvaluationManager` | `+getPendingApprovalTopics() : List<ResearchTopic>`<br>`+approveTopic(councilMemberId : String, topicId : String) : ResearchTopic`<br>`+rejectTopic(councilMemberId : String, topicId : String, reason : String) : ResearchTopic`<br>`+getAssignedDefenseTopics(councilMemberId : String) : List<CouncilAssignment>`<br>`+downloadDefenseReport(councilMemberId : String, topicId : String, fileId : String) : FileData`<br>`+submitDefenseEvaluation(councilMemberId : String, topicId : String, dto : EvaluationInputDTO) : EvaluationRecord` |
-| `Council Activities` | `GradeAppealApiController` | `GradeAppealManager` | `+getAppealEligibility(studentId : String, topicId : String) : AppealWindowDTO`<br>`+submitGradeAppeal(studentId : String, topicId : String, dto : AppealSubmitDTO, evidenceFile : FileData) : GradeAppeal`<br>`+getAssignedAppeals(councilMemberId : String) : List<GradeAppeal>`<br>`+downloadAppealEvidence(councilMemberId : String, appealId : String, fileId : String) : FileData`<br>`+resolveGradeAppeal(councilMemberId : String, appealId : String, dto : AppealResolutionDTO) : GradeAppeal` |
-| `Dean Activities` | `ScheduleAndCouncilApiController` | `ScheduleAndCouncilManager` | `+publishResearchPeriod(deanId : String, dto : PeriodScheduleDTO) : ResearchPeriod`<br>`+getUnassignedTargetsAndMembers(assignmentType : CouncilTypeEnum) : CouncilCandidatesDTO`<br>`+assignCouncil(deanId : String, dto : CouncilAssignmentDTO) : List<CouncilAssignment>` |
-| `Admin Activities` | `UserAccountApiController` | `UserAccountManager` | `+listAccounts(filter : AccountFilterDTO, page : PageRequest) : Page<AccountSummaryDTO>`<br>`+updateRoles(adminId : String, accountId : String, roleIds : List<String>) : Account`<br>`+lockAccount(adminId : String, accountId : String, reason : String) : Account`<br>`+unlockAccount(adminId : String, accountId : String, reason : String) : Account` |
-| `Admin Activities` | `AdminShiftApiController` | `RegistrationShiftManager` | `+getPublishedPeriodsWithoutShift() : List<ResearchPeriod>`<br>`+createRegistrationShift(adminId : String, dto : ShiftCreateDTO) : RegistrationShift`<br>`+cancelRegistrationShift(adminId : String, shiftId : String, reason : String) : RegistrationShift`<br>`+closeShiftAndExportToFaculty(adminId : String, shiftId : String) : String`<br>`+retryFacultySync(adminId : String, taskId : String) : void` |
-
-#### Bảng 3.2 — Hợp nhất 6 Lớp Persistence (`Business Services::Persistence`)
-
-| Lớp Persistence | Thực thể quản lý (`Domain`) | Tập phương thức thiết kế hợp nhất (`camelCase`) |
+| Gói (`Application`) | Web API Controller & Chữ ký Endpoint (`Application::Web API`) | Lớp Điều khiển & Chữ ký Canonical (`Application`) |
 | :--- | :--- | :--- |
-| `UserDB` | `Account`, `Role`, `AccountRole`, `StudentProfile` | `+findByUsername(username : String) : Account`, `+findById(accountId : String) : Account`, `+findByIdForUpdate(accountId : String) : Account`, `+saveLoginAttemptState(account : Account) : void`, `+findStudentProfileByAccountId(accountId : String) : StudentProfile`, `+updateReadOnlyAcademicFields(profile : StudentProfile) : StudentProfile`, `+saveStudentProfile(profile : StudentProfile) : StudentProfile`, `+findAccountsByFilter(filter : AccountFilterDTO, page : PageRequest) : Page<Account>`, `+findAvailableCouncilMembers() : List<Account>`, `+saveAccountAndRoles(account : Account, roles : List<AccountRole>) : Account`, `+updateAccountStatus(account : Account) : Account` |
-| `ResearchTopicDB` | `ResearchPeriod`, `RegistrationShift`, `ResearchTopic`, `TopicRegistration`, `ProgressReport`, `StudentPeriodMembership` | `+searchTopics(criteria : TopicSearchCriteriaDTO, page : PageRequest) : Page<ResearchTopic>`, `+findTopicById(topicId : String) : ResearchTopic`, `+findTopicsBySupervisor(lecturerId : String) : List<ResearchTopic>`, `+findTopicsByStatus(status : TopicStatusEnum) : List<ResearchTopic>`, `+saveTopic(topic : ResearchTopic) : ResearchTopic`, `+findActivePeriod() : ResearchPeriod`, `+findPeriodById(periodId : String) : ResearchPeriod`, `+findPublishedPeriodsWithoutShift() : List<ResearchPeriod>`, `+savePeriod(period : ResearchPeriod) : ResearchPeriod`, `+findShiftById(shiftId : String) : RegistrationShift`, `+findOpenTopicsInShift(shiftId : String) : List<ResearchTopic>`, `+saveShift(shift : RegistrationShift) : RegistrationShift`, `+findRegistrationById(registrationId : String) : TopicRegistration`, `+findRegistrationByIdempotencyKey(key : String) : TopicRegistration`, `+findPendingRegistrationsByLecturer(lecturerId : String) : List<TopicRegistration>`, `+existsMembership(studentId : String, periodId : String) : boolean`, `+lockStudentAndTopic(studentId : String, topicId : String) : ResearchTopic`, `+saveRegistration(reg : TopicRegistration) : TopicRegistration`, `+saveMembership(m : StudentPeriodMembership) : StudentPeriodMembership`, `+cancelOtherPendingRegistrations(studentId : String, periodId : String, excludeRegId : String) : int`, `+rejectRemainingPendingForTopic(topicId : String, reason : String) : List<TopicRegistration>`, `+saveProgressReport(report : ProgressReport) : ProgressReport`, `+findReportsByTopic(topicId : String) : List<ProgressReport>`, `+findReportById(reportId : String) : ProgressReport` |
-| `EvaluationDB` | `CouncilAssignment`, `EvaluationRecord`, `GradeAppeal` | `+findAssignmentsByMember(memberId : String) : List<CouncilAssignment>`, `+findAssignmentsByTopicAndRound(topicId : String, round : EvaluationRoundEnum) : List<CouncilAssignment>`, `+saveAssignments(assignments : List<CouncilAssignment>) : List<CouncilAssignment>`, `+lockEvaluationRound(topicId : String) : EvaluationRoundState`, `+saveScoreWithVersionCheck(record : EvaluationRecord) : EvaluationRecord`, `+findScoresByTopicAndRound(topicId : String, round : EvaluationRoundEnum) : List<EvaluationRecord>`, `+findAppealById(appealId : String) : GradeAppeal`, `+findAppealByIdForUpdate(appealId : String) : GradeAppeal`, `+findPendingAppealsByCouncilMember(memberId : String) : List<GradeAppeal>`, `+saveGradeAppeal(appeal : GradeAppeal) : GradeAppeal` |
-| `InteractionDB` | `Appointment`, `Notification`, `NotificationRecipient` | `+saveAppointment(appointment : Appointment) : Appointment`, `+findAppointmentById(appointmentId : String) : Appointment`, `+findAppointmentsByLecturerAndStatus(lecturerId : String, status : AppointmentStatusEnum) : List<Appointment>` *(các thao tác `Notification`/`NotificationRecipient` do `NotificationSystem` gọi bên trong Subsystem Design)* |
-| `AdminDB` | `SystemErrorReport`, `AuditLog`, `SystemConfig` | `+getConfigValue(key : String) : String` *(các thao tác `insertAuditLog`/`findAuditLogs` do `AuditLogSystem` gọi bên trong Subsystem Design)* |
-| `AttachmentDB` | `AttachmentMetadata` | *(đóng gói trong `FileSecurityAndStorageSystem`: `saveMetadata`, `findById`, `markUnavailable`)* |
+| `User Activities` | `AuthApiController`:<br>`+postLogin(req : LoginRequestDTO, httpReq : HttpServletRequest) : ResponseEntity<AuthResultDTO>`<br>`+postLogout(httpReq : HttpServletRequest) : ResponseEntity<Void>` | `AuthenticationManager`:<br>`+login(username : String, password : String, ipAddress : String) : LoginOutcome`<br>`+logout(token : String) : void`<br>`-checkTemporaryLock(username : String, ipAddress : String) : boolean` |
+| `User Activities` | `TopicCatalogApiController`:<br>`+getTopics(criteria : TopicSearchQueryDTO, page : PageRequest) : ResponseEntity<Page<TopicSummaryDTO>>`<br>`+getTopicDetail(topicId : String) : ResponseEntity<TopicDetailDTO>`<br>`+getTopicAttachment(topicId : String, fileId : String) : ResponseEntity<Resource>`<br>`+postTopicProposal(dto : TopicProposalDTO, outline : MultipartFile) : ResponseEntity<TopicDetailDTO>`<br>`+getSupervisedTopics() : ResponseEntity<List<TopicSummaryDTO>>`<br>`+putSupervisedTopic(topicId : String, dto : TopicUpdateDTO, guidanceDoc : MultipartFile) : ResponseEntity<TopicDetailDTO>` | `TopicCatalogManager`:<br>`+searchTopics(criteria : TopicSearchCriteria, page : PageRequest) : Page<TopicSummaryDTO>`<br>`+getTopicDetail(topicId : String) : TopicDetailDTO`<br>`+downloadTopicAttachment(topicId : String, fileId : String) : FileData`<br>`+proposeTopic(lecturerId : String, dto : TopicProposalDTO, file : FileData) : ResearchTopic`<br>`+getSupervisedTopics(lecturerId : String) : List<ResearchTopic>`<br>`+updateSupervisedTopic(lecturerId : String, topicId : String, dto : TopicUpdateDTO, file : FileData) : ResearchTopic` |
+| `Student Activities` | `StudentProfileApiController`:<br>`+getMyProfile() : ResponseEntity<StudentProfileDTO>`<br>`+postSyncAcademicInfo() : ResponseEntity<StudentProfileDTO>`<br>`+putMyProfile(dto : StudentProfileUpdateDTO, cv : MultipartFile) : ResponseEntity<StudentProfileDTO>` | `StudentProfileManager`:<br>`+getOwnProfile(studentAccountId : String) : StudentProfileDTO`<br>`+syncAcademicInfo(studentAccountId : String) : StudentProfile`<br>`+updateStudentProfile(studentAccountId : String, dto : StudentProfileUpdateDTO, cvFile : FileData) : StudentProfile` |
+| `Student & Lecturer Activities` | `TopicRegistrationApiController`:<br>`+getOpenTopics(shiftId : String) : ResponseEntity<List<TopicSummaryDTO>>`<br>`+postRegistration(req : RegistrationRequestDTO, idempotencyKey : String) : ResponseEntity<RegistrationDTO>`<br>`+getPendingRegistrations() : ResponseEntity<List<RegistrationDTO>>`<br>`+postApprove(registrationId : String) : ResponseEntity<RegistrationDTO>`<br>`+postReject(registrationId : String, req : RejectReasonDTO) : ResponseEntity<RegistrationDTO>` | `TopicRegistrationManager`:<br>`+getOpenTopicsInShift(shiftId : String) : List<ResearchTopic>`<br>`+submitRegistration(studentId : String, topicId : String, idempotencyKey : String) : TopicRegistration`<br>`+getPendingRegistrationsByLecturer(lecturerId : String) : List<TopicRegistration>`<br>`+approveStudentRegistration(lecturerId : String, registrationId : String) : TopicRegistration`<br>`+rejectStudentRegistration(lecturerId : String, registrationId : String, reason : String) : TopicRegistration` |
+| `Student & Lecturer Activities` | `ProgressReportApiController`:<br>`+getSubmissionContext(topicId : String) : ResponseEntity<ReportContextDTO>`<br>`+postProgressReport(topicId : String, dto : ReportSubmitDTO, file : MultipartFile) : ResponseEntity<ProgressReportDTO>`<br>`+getTopicReports(topicId : String) : ResponseEntity<List<ProgressReportDTO>>`<br>`+getReportFile(reportId : String, fileId : String) : ResponseEntity<Resource>`<br>`+putReportEvaluation(reportId : String, dto : ProcessEvaluationDTO) : ResponseEntity<ProgressReportDTO>`<br>`+postOverdueReminder(topicId : String) : ResponseEntity<Void>` | `ReportTrackingManager`:<br>`+getSubmissionContext(studentId : String, topicId : String) : ReportContextDTO`<br>`+submitProgressReport(studentId : String, topicId : String, dto : ReportSubmitDTO, file : FileData) : ProgressReport`<br>`+getReportsBySupervisor(lecturerId : String, topicId : String) : List<ProgressReport>`<br>`+downloadReportFile(actorId : String, reportId : String, fileId : String) : FileData`<br>`+evaluateProgressReport(lecturerId : String, reportId : String, score : float, comment : String) : ProgressReport`<br>`+sendOverdueReminder(lecturerId : String, topicId : String) : void` |
+| `Student & Lecturer Activities` | `AppointmentApiController`:<br>`+getLecturerScheduleNote(lecturerId : String) : ResponseEntity<ScheduleNoteDTO>`<br>`+postAppointment(dto : AppointmentRequestDTO) : ResponseEntity<AppointmentDTO>`<br>`+getPendingAppointments() : ResponseEntity<List<AppointmentDTO>>`<br>`+postConfirm(appointmentId : String) : ResponseEntity<AppointmentDTO>`<br>`+postReject(appointmentId : String, req : RejectReasonDTO) : ResponseEntity<AppointmentDTO>`<br>`+postCancel(appointmentId : String, req : CancelReasonDTO) : ResponseEntity<AppointmentDTO>` | `AppointmentCoordinator`:<br>`+getLecturerScheduleNote(lecturerId : String) : String`<br>`+bookAppointment(studentId : String, dto : AppointmentRequestDTO) : Appointment`<br>`+getPendingAppointments(lecturerId : String) : List<Appointment>`<br>`+confirmAppointment(lecturerId : String, appointmentId : String) : Appointment`<br>`+rejectAppointment(lecturerId : String, appointmentId : String, reason : String) : Appointment`<br>`+cancelAppointment(actorId : String, appointmentId : String, reason : String) : Appointment` |
+| `Council Activities` | `EvaluationApiController`:<br>`+getPendingTopics() : ResponseEntity<List<TopicSummaryDTO>>`<br>`+postApproveTopic(topicId : String) : ResponseEntity<TopicDetailDTO>`<br>`+postRejectTopic(topicId : String, req : RejectReasonDTO) : ResponseEntity<TopicDetailDTO>`<br>`+getAssignedTopics() : ResponseEntity<List<CouncilAssignmentDTO>>`<br>`+getDefenseReportFile(topicId : String, fileId : String) : ResponseEntity<Resource>`<br>`+putDefenseEvaluation(topicId : String, dto : EvaluationInputDTO) : ResponseEntity<EvaluationRecordDTO>` | `CouncilEvaluationManager`:<br>`+getPendingApprovalTopics() : List<ResearchTopic>`<br>`+approveTopic(councilMemberId : String, topicId : String) : ResearchTopic`<br>`+rejectTopic(councilMemberId : String, topicId : String, reason : String) : ResearchTopic`<br>`+getAssignedDefenseTopics(councilMemberId : String) : List<CouncilAssignment>`<br>`+downloadDefenseReport(councilMemberId : String, topicId : String, fileId : String) : FileData`<br>`+submitDefenseEvaluation(councilMemberId : String, topicId : String, dto : EvaluationInputDTO) : EvaluationRecord` |
+| `Council Activities` | `GradeAppealApiController`:<br>`+getAppealWindow(topicId : String) : ResponseEntity<AppealWindowDTO>`<br>`+postGradeAppeal(topicId : String, dto : AppealSubmitDTO, evidence : MultipartFile) : ResponseEntity<GradeAppealDTO>`<br>`+getAssignedAppeals() : ResponseEntity<List<GradeAppealDTO>>`<br>`+getAppealEvidence(appealId : String, fileId : String) : ResponseEntity<Resource>`<br>`+postResolveAppeal(appealId : String, dto : AppealResolutionDTO) : ResponseEntity<GradeAppealDTO>` | `GradeAppealManager`:<br>`+getAppealEligibility(studentId : String, topicId : String) : AppealWindowDTO`<br>`+submitGradeAppeal(studentId : String, topicId : String, dto : AppealSubmitDTO, evidenceFile : FileData) : GradeAppeal`<br>`+getAssignedAppeals(councilMemberId : String) : List<GradeAppeal>`<br>`+downloadAppealEvidence(councilMemberId : String, appealId : String, fileId : String) : FileData`<br>`+resolveGradeAppeal(councilMemberId : String, appealId : String, dto : AppealResolutionDTO) : GradeAppeal` |
+| `Dean Activities` | `ScheduleAndCouncilApiController`:<br>`+postResearchPeriod(dto : PeriodScheduleDTO) : ResponseEntity<ResearchPeriodDTO>`<br>`+getCandidates(type : CouncilTypeEnum) : ResponseEntity<CouncilCandidatesDTO>`<br>`+postCouncilAssignments(dto : CouncilAssignmentDTO) : ResponseEntity<List<CouncilAssignmentDTO>>` | `ScheduleAndCouncilManager`:<br>`+publishResearchPeriod(deanId : String, dto : PeriodScheduleDTO) : ResearchPeriod`<br>`+getUnassignedTargetsAndMembers(assignmentType : CouncilTypeEnum) : CouncilCandidatesDTO`<br>`+assignCouncil(deanId : String, dto : CouncilAssignmentDTO) : List<CouncilAssignment>` |
+| `Admin Activities` | `UserAccountApiController`:<br>`+getAccounts(filter : AccountFilterQueryDTO, page : PageRequest) : ResponseEntity<Page<AccountSummaryDTO>>`<br>`+putAccountRoles(accountId : String, req : RoleUpdateDTO) : ResponseEntity<AccountSummaryDTO>`<br>`+postLockAccount(accountId : String, req : LockReasonDTO) : ResponseEntity<AccountSummaryDTO>`<br>`+postUnlockAccount(accountId : String, req : LockReasonDTO) : ResponseEntity<AccountSummaryDTO>` | `UserAccountManager`:<br>`+listAccounts(filter : AccountFilter, page : PageRequest) : Page<AccountSummaryDTO>`<br>`+updateRoles(adminId : String, accountId : String, roleIds : List<String>) : Account`<br>`+lockAccount(adminId : String, accountId : String, reason : String) : Account`<br>`+unlockAccount(adminId : String, accountId : String, reason : String) : Account` |
+| `Admin Activities` | `AdminShiftApiController`:<br>`+postShift(dto : ShiftCreateDTO) : ResponseEntity<ShiftDTO>`<br>`+postCancelShift(shiftId : String, req : CancelReasonDTO) : ResponseEntity<ShiftDTO>`<br>`+postCloseShift(shiftId : String) : ResponseEntity<SyncTaskStatusDTO>`<br>`+postRetrySync(taskId : String) : ResponseEntity<Void>` | `RegistrationShiftManager`:<br>`+getPublishedPeriodsWithoutShift() : List<ResearchPeriod>`<br>`+createRegistrationShift(adminId : String, dto : ShiftCreateDTO) : RegistrationShift`<br>`+cancelRegistrationShift(adminId : String, shiftId : String, reason : String) : RegistrationShift`<br>`+closeShiftAndExportToFaculty(adminId : String, shiftId : String) : String`<br>`+retryFacultySync(adminId : String, taskId : String) : void` |
+
+#### Bảng 3.2 — Hợp nhất 6 Lớp Persistence (`Business Services::Persistence`) & Thành phần Bảo mật Hỗ trợ
+
+| Thành phần | Thực thể / Vai trò | Tập phương thức thiết kế canonical (`camelCase`) |
+| :--- | :--- | :--- |
+| `UserDB` | `Account`, `Role`, `AccountRole`, `StudentProfile` | `+findByUsername(username : String) : Account`, `+findById(accountId : String) : Account`, `+findByIdForUpdate(accountId : String) : Account`, `+countActiveAdmins() : long`, `+saveLoginAttemptState(account : Account) : void`, `+findStudentProfileByAccountId(accountId : String) : StudentProfile`, `+updateReadOnlyAcademicFields(profile : StudentProfile) : StudentProfile`, `+saveStudentProfile(profile : StudentProfile) : StudentProfile`, `+findAccountsByFilter(filter : AccountFilter, page : PageRequest) : Page<Account>`, `+findAvailableCouncilMembers() : List<Account>`, `+saveAccountAndRoles(account : Account, roles : List<AccountRole>) : Account`, `+updateAccountStatus(account : Account) : Account` |
+| `ResearchTopicDB` | `ResearchPeriod`, `RegistrationShift`, `ResearchTopic`, `TopicRegistration`, `ProgressReport`, `StudentPeriodMembership` | `+searchTopics(criteria : TopicSearchCriteria, page : PageRequest) : Page<ResearchTopic>`, `+findTopicById(topicId : String) : ResearchTopic`, `+findTopicByIdForUpdate(topicId : String) : ResearchTopic`, `+findTopicsBySupervisor(lecturerId : String) : List<ResearchTopic>`, `+findTopicsByStatus(status : TopicStatusEnum) : List<ResearchTopic>`, `+findApprovedTopicsAndGroupsForShift(shiftId : String) : List<ResearchTopic>`, `+saveTopic(topic : ResearchTopic) : ResearchTopic`, `+findActivePeriod() : ResearchPeriod`, `+findPeriodById(periodId : String) : ResearchPeriod`, `+findPublishedPeriodsWithoutShift() : List<ResearchPeriod>`, `+savePeriod(period : ResearchPeriod) : ResearchPeriod`, `+findShiftById(shiftId : String) : RegistrationShift`, `+findShiftByIdForUpdate(shiftId : String) : RegistrationShift`, `+findOpenTopicsInShift(shiftId : String) : List<ResearchTopic>`, `+saveShift(shift : RegistrationShift) : RegistrationShift`, `+findRegistrationById(registrationId : String) : TopicRegistration`, `+findRegistrationByIdForUpdate(registrationId : String) : TopicRegistration`, `+findRegistrationByStudentAndIdempotencyKey(studentId : String, key : String) : TopicRegistration`, `+findPendingRegistrationsByLecturer(lecturerId : String) : List<TopicRegistration>`, `+existsMembership(studentId : String, periodId : String) : boolean`, `+existsMembershipWithSupervisor(studentId : String, lecturerId : String) : boolean`, `+lockStudentAndTopic(studentId : String, topicId : String) : ResearchTopic`, `+saveRegistration(reg : TopicRegistration) : TopicRegistration`, `+saveMembership(m : StudentPeriodMembership) : StudentPeriodMembership`, `+cancelOtherPendingRegistrations(studentId : String, periodId : String, excludeRegId : String) : int`, `+rejectRemainingPendingForTopic(topicId : String, reason : String) : List<TopicRegistration>`, `+saveProgressReport(report : ProgressReport) : ProgressReport`, `+findReportsByTopic(topicId : String) : List<ProgressReport>`, `+findReportById(reportId : String) : ProgressReport` |
+| `EvaluationDB` | `CouncilAssignment`, `EvaluationRecord`, `GradeAppeal` | `+findAssignmentsByMember(memberId : String) : List<CouncilAssignment>`, `+findAssignmentsByTopicAndRound(topicId : String, round : EvaluationRoundEnum) : List<CouncilAssignment>`, `+saveAssignments(assignments : List<CouncilAssignment>) : List<CouncilAssignment>`, `+lockEvaluationRound(topicId : String) : EvaluationRoundState`, `+saveScoreWithVersionCheck(record : EvaluationRecord, expectedVersion : long) : EvaluationRecord`, `+findScoresByTopicAndRound(topicId : String, round : EvaluationRoundEnum) : List<EvaluationRecord>`, `+existsOpenAppealForTopic(topicId : String) : boolean`, `+findAppealById(appealId : String) : GradeAppeal`, `+findAppealByIdForUpdate(appealId : String) : GradeAppeal`, `+findPendingAppealsByCouncilMember(memberId : String) : List<GradeAppeal>`, `+saveGradeAppeal(appeal : GradeAppeal) : GradeAppeal` |
+| `InteractionDB` | `Appointment`, `Notification`, `NotificationRecipient` | `+saveAppointment(appointment : Appointment) : Appointment`, `+findAppointmentById(appointmentId : String) : Appointment`, `+findAppointmentByIdForUpdate(appointmentId : String) : Appointment`, `+existsConfirmedOverlap(lecturerId : String, scheduledAt : DateTime) : boolean`, `+findAppointmentsByLecturerAndStatus(lecturerId : String, status : AppointmentStatusEnum) : List<Appointment>` |
+| `AdminDB` | `SystemErrorReport`, `AuditLog`, `SystemConfig` | `+getConfigValue(key : String) : String` *(các thao tác `insertAuditLog`/`findAuditLogs` thuộc `AuditLogSystem` trong Subsystem Design)* |
+| `AttachmentDB` *(Subsystem Design)* | `AttachmentMetadata` | *Đóng gói hoàn toàn trong `FileSecurityAndStorageSystem` (`saveMetadata`, `findById`, `markUnavailable`); không xuất hiện trực tiếp trên VOPC của 19 UC.* |
+| `LoginAttemptTracker` & `SessionTokenStore` (`Security Framework`) | Theo dõi đếm sai IP/username & Quản lý phiên MySQL + SSE | `LoginAttemptTracker`: `+isBlocked(username : String, ip : String) : boolean`, `+recordIpUsernameFailure(username : String, ip : String) : void`, `+resetOnSuccess(username : String, ip : String) : void`.<br>`SessionTokenStore`: `+createToken(accountId : String, roles : List<Role>) : String`, `+validate(token : String) : SessionContext`, `+revoke(token : String) : void`, `+revokeDbSessionsInTx(accountId : String) : void`, `+notifyCloseSseConnections(accountId : String) : void`. |
+
+#### Bảng 3.3 — Hợp đồng DTO Biên (`Web API`) vs Tham số Miền (`Business Services`) & Kiểm soát Dữ liệu Nhạy cảm
+
+| Nhóm DTO / Hợp đồng | Gói sở hữu | Nguồn ánh xạ | Chính sách che/bảo vệ dữ liệu |
+| :--- | :--- | :--- | :--- |
+| `LoginOutcome` (nội bộ) vs `AuthResultDTO` (biên) | `Application::User Activities` vs `Application::Web API` | `Account` + `Role` + `SessionTokenStore` | `opaqueToken` chỉ có trong `LoginOutcome` để `AuthApiController` đưa vào `Set-Cookie (HttpOnly; Secure; SameSite)`; `AuthResultDTO` không bao giờ chứa `passwordHash` hay `opaqueToken`. |
+| `TopicSearchCriteria` (miền) vs `TopicSearchQueryDTO` & `TopicSummaryDTO` / `TopicDetailDTO` (biên) | `Business Services::Domain::ResearchTopic` vs `Application::Web API` | `ResearchTopicDB.searchTopics` (`Page<ResearchTopic>`) + `UserDB` | `Persistence` không phụ thuộc `Web API` DTO; `TopicSummaryDTO`/`TopicDetailDTO` chỉ xuất đề tài đã duyệt cho khách công khai và **ẩn `finalDefenseScore`** khi `serverNow < period.resultPublishDate`. |
+| `AccountFilter` (miền) vs `AccountFilterQueryDTO` & `AccountSummaryDTO` (biên) | `Business Services::Domain::User` vs `Application::Web API` | `UserDB.findAccountsByFilter` (`Page<Account>`) | Tuyệt đối loại trừ `passwordHash`, `failedLoginAttempts`, `lockedUntil` nội bộ khỏi phản hồi không phải quản trị; không tuần tự hóa thực thể JPA trực tiếp. |
+| `FileData`, `AttachmentType`, `AuditEvent`, `AuditLogFilter` | `Business Services::ExternalSystemInterfaces` | Hợp đồng dùng chung giữa `Application` & `6 Subsystems` | Enum `AttachmentType` chuẩn gồm đúng 4 giá trị: `CV` (≤ 5 MB), `PROGRESS_REPORT`, `GUIDANCE_DOC`, `APPEAL_EVIDENCE` (≤ 50 MB). |
 
 ---
 
 ### 4.2. Biểu đồ Lớp Thiết kế Hợp nhất từ 19 VOPC (Consolidated Design Class Diagram — PlantUML)
 
-> **Lưu ý:** Đáp ứng trực tiếp yêu cầu *"Cần có biểu đồ lớp hợp nhất từ các VOPC"* trong `rut_kinh_nghiem.md` và Bước 5 (*Unify classes and subsystems*) trong Lecture 11 Slide 36–37. Không dùng stereotype phân tích `<<boundary>>`, `<<control>>`, `<<entity>>`; chỉ giữ `<<Interface>>` cho 6 giao diện hệ thống con.
+> **Phạm vi biểu đồ:** Thể hiện toàn bộ 19 lớp Form/View, 11 Web API Controllers, 11 Managers, 5 lớp `*DB` dùng trực tiếp ở cấp UC, 6 `<<Interface>>` hệ thống con, 16 thực thể miền cốt lõi tham gia 19 UC và các thành phần `Security Framework`. Hai Form ngoài phạm vi 19 UC (`PeriodReportStatisticalView`, `SystemConfigAndErrorForm`) và `AttachmentDB` (nội bộ `FileSecurityAndStorageSystem`) không đưa vào biểu đồ VOPC hợp nhất này. Chiều phụ thuộc giữ 100% một chiều từ trên xuống (`Application::Web API ..> Middleware::Security Framework`, không có mũi tên ngược `Middleware → Application`).
 
 ```plantuml
 @startuml
 title Hình 3.1 — Biểu đồ Lớp Thiết kế Hợp nhất (Consolidated Design Class Diagram từ 19 VOPC)
+left to right direction
 skinparam classAttributeIconSize 0
 skinparam shadowing false
-skinparam linetype ortho
-hide empty members
+skinparam nodesep 14
+skinparam ranksep 36
+hide members
 
-package "Presentation" {
+package "Presentation (19 Forms trong phạm vi 19 UC)" {
   class SignInForm
   class TopicSearchForm
   class StudentProfileForm
@@ -183,7 +177,7 @@ package "Application::Web API" {
   class UserAccountApiController
 }
 
-package "Application" {
+package "Application (11 Managers)" {
   class AuthenticationManager
   class TopicCatalogManager
   class StudentProfileManager
@@ -197,39 +191,23 @@ package "Application" {
   class RegistrationShiftManager
 }
 
-package "Business Services::ExternalSystemInterfaces" {
-  interface IUniversityDBSystem <<Interface>> {
-    +syncStudentAcademicInfo(studentCode : String) : StudentProfile
-  }
-  interface IFacultyManagementSystem <<Interface>> {
-    +exportApprovedTopicsAndGroups(shift : RegistrationShift, topics : List<ResearchTopic>) : String
-    +retrySync(taskId : String) : void
-  }
-  interface INotificationSystem <<Interface>> {
-    +sendUserNotification(recipient : Account, notification : Notification) : void
-    +broadcastNotification(recipients : List<Account>, notification : Notification) : void
-    +revokeNotification(notification : Notification) : boolean
-    +markAsRead(recipient : Account, notification : Notification) : void
-  }
-  interface IFileSecurityAndStorageSystem <<Interface>> {
-    +uploadSecureAttachment(file : FileData, type : AttachmentType) : AttachmentMetadata
-    +retrieveAttachment(fileId : String) : FileData
-  }
-  interface IBackgroundJobSchedulerSystem <<Interface>> {
-    +schedulePhaseGateJobs(period : ResearchPeriod) : void
-    +scheduleShiftJobs(shift : RegistrationShift) : void
-    +scheduleAppointmentReminder(appointment : Appointment) : void
-    +cancelAppointmentReminder(appointment : Appointment) : void
-    +scheduleReportDeadlineJob(period : ResearchPeriod) : void
-    +executeFallbackRecovery() : void
-  }
-  interface IAuditLogSystem <<Interface>> {
-    +recordImmutableLog(event : AuditEvent) : AuditLog
-    +retrieveAuditLogs(filter : AuditLogFilter) : List<AuditLog>
-  }
+package "Middleware::Security Framework" {
+  class SecurityFilterChain
+  class AuthenticationProvider
+  class SessionTokenStore
+  class LoginAttemptTracker
 }
 
-package "Business Services::Persistence" {
+package "Business Services::ExternalSystemInterfaces" {
+  interface IUniversityDBSystem <<Interface>>
+  interface IFacultyManagementSystem <<Interface>>
+  interface INotificationSystem <<Interface>>
+  interface IFileSecurityAndStorageSystem <<Interface>>
+  interface IBackgroundJobSchedulerSystem <<Interface>>
+  interface IAuditLogSystem <<Interface>>
+}
+
+package "Business Services::Persistence (5 *DB cấp UC)" {
   class UserDB
   class ResearchTopicDB
   class EvaluationDB
@@ -256,11 +234,11 @@ package "Business Services::Domain" {
   class AttachmentMetadata
 }
 
-package "Middleware::Security Framework" {
-  class SecurityFilterChain
-  class AuthenticationProvider
-  class SessionTokenStore
-}
+note bottom of AdminDB
+  AttachmentDB thuộc nội bộ
+  FileSecurityAndStorageSystem
+  (mô hình hóa tại Subsystem Design).
+end note
 
 ' Presentation -> Web API (HTTPS/JSON)
 SignInForm ..> AuthApiController : HTTPS/JSON
@@ -283,7 +261,7 @@ AppointmentBookingForm ..> AppointmentApiController
 AppointmentManagementForm ..> AppointmentApiController
 UserAccountManagementForm ..> UserAccountApiController
 
-' Web API -> Managers & Security
+' Web API -> Managers & Security (top-down only)
 AuthApiController --> AuthenticationManager
 TopicCatalogApiController --> TopicCatalogManager
 StudentProfileApiController --> StudentProfileManager
@@ -295,11 +273,13 @@ ScheduleAndCouncilApiController --> ScheduleAndCouncilManager
 AdminShiftApiController --> RegistrationShiftManager
 AppointmentApiController --> AppointmentCoordinator
 UserAccountApiController --> UserAccountManager
+"Application::Web API" ..> SecurityFilterChain : protected by
 SecurityFilterChain --> SessionTokenStore
 
 ' Managers -> Security / Persistence
 AuthenticationManager --> AuthenticationProvider
 AuthenticationManager --> SessionTokenStore
+AuthenticationManager --> LoginAttemptTracker
 AuthenticationManager --> UserDB
 UserAccountManager --> SessionTokenStore
 UserAccountManager --> UserDB
@@ -318,9 +298,10 @@ ScheduleAndCouncilManager --> EvaluationDB
 ScheduleAndCouncilManager --> UserDB
 RegistrationShiftManager --> ResearchTopicDB
 AppointmentCoordinator --> InteractionDB
+AppointmentCoordinator --> ResearchTopicDB
 AppointmentCoordinator --> UserDB
 
-' Managers -> Subsystem Interfaces (DE Bảng 3.3)
+' Managers -> Subsystem Interfaces
 AuthenticationManager ..> IAuditLogSystem
 TopicCatalogManager ..> IFileSecurityAndStorageSystem
 TopicCatalogManager ..> INotificationSystem
@@ -351,6 +332,21 @@ RegistrationShiftManager ..> IBackgroundJobSchedulerSystem
 RegistrationShiftManager ..> INotificationSystem
 RegistrationShiftManager ..> IAuditLogSystem
 
+' Persistence -> Domain
+UserDB --> Account
+UserDB --> StudentProfile
+ResearchTopicDB --> ResearchPeriod
+ResearchTopicDB --> RegistrationShift
+ResearchTopicDB --> ResearchTopic
+ResearchTopicDB --> TopicRegistration
+ResearchTopicDB --> ProgressReport
+ResearchTopicDB --> StudentPeriodMembership
+EvaluationDB --> CouncilAssignment
+EvaluationDB --> EvaluationRecord
+EvaluationDB --> GradeAppeal
+InteractionDB --> Appointment
+InteractionDB --> Notification
+
 ' Core Domain Associations
 Account "1" -- "0..*" AccountRole
 Role "1" -- "0..*" AccountRole
@@ -367,102 +363,74 @@ Account "1" -- "0..*" Appointment
 @enduml
 ```
 
-> **Phát hiện nhỏ khi hợp nhất (Unification Finding — cập nhật đồng bộ với `DE Bảng 3.3`):**
-> Trong `UC 2.11` (Đánh giá đề tài), khi Thành viên Hội đồng tải báo cáo tổng kết và sản phẩm cuối kỳ để chấm nghiệm thu (`B4`), `CouncilEvaluationManager` cần gọi `IFileSecurityAndStorageSystem.retrieveAttachment(fileId)`. Quan hệ sử dụng này nằm trong cùng hướng phụ thuộc `Council Activities → ExternalSystemInterfaces` đã có sẵn (không phát sinh phụ thuộc gói mới) và được ghi chú bổ sung tại bước hợp nhất để đồng bộ cho *Subsystem Design* & *Class Design*.
-
 ---
 
-### 4.3. Biểu đồ Phụ thuộc Gói sau Thiết kế Ca sử dụng (Updated Package Dependencies — PlantUML)
+### 4.3. Biểu đồ Phụ thuộc Gói & Ma trận Phụ thuộc có Căn cứ Lớp
+
+#### Bảng 3.4 — Ma trận Phụ thuộc Gói sau Thiết kế Ca sử dụng (Căn cứ trực tiếp từ 19 VOPC)
+
+| Gói nguồn (`A`) | Gói đích (`B`) | Căn cứ quan hệ lớp cụ thể từ 19 VOPC | Trạng thái so với `DE`/`DA` |
+| :--- | :--- | :--- | :--- |
+| `Presentation` | `Application::Web API` | 19 `*Form ..> 11 *ApiController` (hợp đồng HTTPS/JSON/Multipart) | Khớp `DA` |
+| `Application::Web API` | 6 gói hoạt động `Application` | 11 `*ApiController --> 11 *Manager/*Coordinator` | Khớp `DA` |
+| `Application::Web API` | `Middleware::Web Transport & JSON`, `Middleware::Security Framework` | Spring Web MVC / Jackson DTO, `SecurityFilterChain`, CSRF/Cookie | Khớp `DA` |
+| 6 gói hoạt động `Application` | `Business Services::Domain`, `Persistence`, `ExternalSystemInterfaces` | Các `*Manager` gọi `*DB` (`UserDB`, `ResearchTopicDB`, `EvaluationDB`, `InteractionDB`) và 6 `I*System` | Khớp `DE`/`DA` *(bổ sung `CouncilEvaluationManager ..> IFileSecurityAndStorageSystem` trong hướng sẵn có)* |
+| 6 gói hoạt động `Application` | `Middleware::Security Framework`, `Middleware::ORM & RDBMS Driver` | `@PreAuthorize`, `AuthenticationProvider`, `SessionTokenStore`, `LoginAttemptTracker`, `@Transactional` | Khớp ngoại lệ có chủ ý `DE 5.2` & `DA` |
+| `Business Services::Persistence` | `Business Services::Domain`, `Middleware::ORM & RDBMS Driver` | 6 `*DB` ánh xạ 20 thực thể `Domain` qua JPA/Hibernate (không phụ thuộc ngược `Web API`) | Khớp `DE`/`DM` |
+| `6 Subsystems` (`Business Services`) | `ExternalSystemInterfaces`, `Domain`, `Persistence`, 6 gói `Middleware` | Hiện thực 6 `I*System`, sử dụng `HTTP & Mail`, `Async Engine`, `File/ClamAV`, `Web Transport (SSE)`, `Security` | Khớp `DE`/`DM`/`DA` |
 
 ```plantuml
 @startuml
-title Hình 3.2 — Biểu đồ Phụ thuộc Gói sau Thiết kế Ca sử dụng (Unify Packages & Subsystems)
+title Hình 3.2 — Biểu đồ Phụ thuộc Gói theo Tầng sau Thiết kế Ca sử dụng (Unify Packages & Subsystems)
+top to bottom direction
 skinparam shadowing false
-skinparam linetype ortho
+skinparam nodesep 25
+skinparam ranksep 35
 
-package "Presentation (Client Side)" {
-  package "Presentation" as P_UI
+package "1. Presentation (Client Side)" {
+  package "Presentation (19 Forms trong 19 UC)" as P_UI
 }
 
-package "Application (Server Side)" {
-  package "Web API" as P_API
-  package "User Activities" as P_User
-  package "Student Activities" as P_Student
-  package "Student & Lecturer Activities" as P_StuLec
-  package "Council Activities" as P_Council
-  package "Dean Activities" as P_Dean
-  package "Admin Activities" as P_Admin
+package "2. Application (Server Side)" {
+  package "Web API (11 Controllers & DTOs)" as P_API
+  package "6 Activity Packages\n(User, Student, Student & Lecturer,\nCouncil, Dean, Admin Activities)" as P_Act
 }
 
-package "Business Services (Server Side)" {
-  package "Domain" as P_Domain
-  package "Persistence" as P_Persist
-  package "ExternalSystemInterfaces" as P_ExtIf
-  package "6 Subsystems\n(UniversityDB, FacultyManagement,\nNotification, FileSecurityAndStorage,\nBackgroundJobScheduler, AuditLog)" as P_Sub
+package "3. Business Services (Server Side)" {
+  package "ExternalSystemInterfaces\n(6 I*System & 4 DTO/Enum)" as P_ExtIf
+  package "Domain\n(6 sub-packages, 20 Entities)" as P_Domain
+  package "Persistence\n(DBManager, 6 *DB, OutboxEvent)" as P_Persist
+  package "6 Subsystems\n(UniversityDB, FacultyManagement, Notification,\nFileSecurityAndStorage, BackgroundJobScheduler, AuditLog)" as P_Sub
 }
 
-package "Middleware (Server Side)" {
+package "4. Middleware (Server Side)" {
   package "Web Transport & JSON" as M_Web
   package "Security Framework" as M_Sec
   package "ORM & RDBMS Driver" as M_Orm
   package "HTTP & Mail Client" as M_Http
-  package "Scheduler & Async Execution Engine" as M_Async
-  package "File Storage & Malware Scanner Engine" as M_File
+  package "Scheduler & Async Engine" as M_Async
+  package "File Storage & ClamAV Engine" as M_File
 }
 
 P_UI ..> P_API : HTTPS / JSON / Multipart / SSE
-P_API ..> P_User
-P_API ..> P_Student
-P_API ..> P_StuLec
-P_API ..> P_Council
-P_API ..> P_Dean
-P_API ..> P_Admin
+P_API ..> P_Act
 P_API ..> M_Web
 P_API ..> M_Sec
 
-P_User ..> P_Domain
-P_User ..> P_Persist
-P_User ..> P_ExtIf
-P_User ..> M_Sec
-P_User ..> M_Orm
+P_Act ..> P_ExtIf
+P_Act ..> P_Domain
+P_Act ..> P_Persist
+P_Act ..> M_Sec : @PreAuthorize / Auth / Session
+P_Act ..> M_Orm : @Transactional
 
-P_Student ..> P_Domain
-P_Student ..> P_Persist
-P_Student ..> P_ExtIf
-P_Student ..> M_Sec
-P_Student ..> M_Orm
-
-P_StuLec ..> P_Domain
-P_StuLec ..> P_Persist
-P_StuLec ..> P_ExtIf
-P_StuLec ..> M_Sec
-P_StuLec ..> M_Orm
-
-P_Council ..> P_Domain
-P_Council ..> P_Persist
-P_Council ..> P_ExtIf
-P_Council ..> M_Sec
-P_Council ..> M_Orm
-
-P_Dean ..> P_Domain
-P_Dean ..> P_Persist
-P_Dean ..> P_ExtIf
-P_Dean ..> M_Sec
-P_Dean ..> M_Orm
-
-P_Admin ..> P_Domain
-P_Admin ..> P_Persist
-P_Admin ..> P_ExtIf
-P_Admin ..> M_Sec
-P_Admin ..> M_Orm
-
+P_ExtIf ..> P_Domain
 P_Persist ..> P_Domain
 P_Persist ..> M_Orm
-P_ExtIf ..> P_Domain
+
 P_Sub ..|> P_ExtIf
 P_Sub ..> P_Domain
 P_Sub ..> P_Persist
-P_Sub ..> M_Web
+P_Sub ..> M_Web : SSE
 P_Sub ..> M_Sec
 P_Sub ..> M_Http
 P_Sub ..> M_Async
@@ -472,13 +440,12 @@ P_Sub ..> M_File
 
 ---
 
-### 4.4. Bảng Kiểm chuẩn Use-Case Design (Checkpoints theo Slide 38–39 & 44)
+### 4.4. Đánh giá Kiểm chuẩn Use-Case Design dựa trên Bằng chứng (Checkpoints theo Slide 38–39 & 44)
 
-| # | Tiêu chí kiểm chuẩn (Lecture 11 Slide 38–39 & 44) | Trạng thái | Kiểm chứng trên 19 UC (`10a`–`10d`) |
+| # | Tiêu chí kiểm chuẩn (Lecture 11 Slide 38–39 & 44) | Kết quả kiểm chứng | Bằng chứng & Phạm vi giới hạn |
 | :-: | :--- | :---: | :--- |
-| 1 | Tất cả luồng chính và luồng thay thế/ngoại lệ cốt lõi của 19 UC đã được xử lý? | **Đạt** | 19/19 UC có đủ `alt`/`opt` xử lý lỗi xác thực (`401`), vượt quyền (`403`), không tìm thấy/chưa sạch (`404`), khóa chỉ tiêu, quá hạn, lỗi API ngoài và rollback. |
-| 2 | Toàn bộ hành vi đã được phân bổ đúng cho các phần tử thiết kế? | **Đạt** | Form chỉ xử lý UI/Fetch; `*ApiController` chỉ ánh xạ DTO; `*Manager` điều phối nghiệp vụ & `@Transactional`; `*DB` xử lý Persistence & khóa; `I*System` đóng gói dịch vụ dùng chung. |
-| 3 | Có bất kỳ thông điệp nào đi ra từ Interface không? | **0 vi phạm** | Mọi tương tác đến `I*System` dừng tại giao diện (chỉ có mũi tên gọi vào và mũi tên trả về); hành vi bên trong được chuyển sang *Subsystem Design*. |
-| 4 | Có sự nhầm lẫn giữa lớp phân tích và lớp thiết kế không? | **0 vi phạm** | Đã loại bỏ 100% stereotype phân tích (`<<boundary>>`, `<<control>>`, `<<entity>>`), loại bỏ cú pháp `// responsibility()`, và loại bỏ 5 lớp tài khoản con chồng lấp thay bằng `Account–AccountRole–Role`. |
-| 5 | Phụ thuộc giữa các gói/hệ thống con có khớp quan hệ giữa các lớp và giữ đúng kiến trúc phân tầng không? | **Đạt** | 100% một chiều từ trên xuống; không có phụ thuộc ngược từ `Business Services` hay `Middleware` lên `Application`; `Application` không phụ thuộc trực tiếp vào 6 implementation `*System`. |
-| 6 | Có biểu đồ VOPC ngay sau từng Sequence Diagram và Biểu đồ lớp hợp nhất không? | **Đạt** | Mọi bước thiết kế đều có cặp Sequence → VOPC liền kề; Mục 3.2 cung cấp Biểu đồ lớp hợp nhất từ 19 VOPC. |
+| 1 | Các luồng chính, thay thế và ngoại lệ nghiệp vụ trọng yếu của 19 UC đã được hiện thực? | **Đạt (trên 19 UC)** | 19/19 UC có cặp Sequence/VOPC cuối kèm nhánh từ chối/xung đột/rollback (`2.15` đủ cả 4 nhánh Create/Cancel/Close/Retry; `2.19` đủ Role/Lock/Unlock + bảo vệ Admin duy nhất); 9 UC mở rộng ngoài phạm vi được ghi rõ ở Mục 1.5.3. |
+| 2 | Nhất quán chữ ký Sequence ↔ VOPC ↔ Bảng hợp nhất 3.1–3.2? | **Đã kiểm tự động** | Bộ kiểm tra tự động đối chiếu 192 PlantUML xác nhận 0 stereotype phân tích, 0 cú pháp `// ...()`, 0 lời gọi đi ra từ `<<Interface>>`, 100% đối tượng Sequence có `:`, 0 hàm `void` trả biến giả, 100% enum tệp dùng `GUIDANCE_DOC`/`CV`/`PROGRESS_REPORT`/`APPEAL_EVIDENCE`. |
+| 3 | Phân bổ trách nhiệm và chiều phụ thuộc tầng có giữ nguyên tắc phân tầng không? | **Đạt** | Không còn mũi tên ngược `SecurityFilterChain --> *ApiController`; `Persistence` chỉ nhận tiêu chí miền (`TopicSearchCriteria`, `AccountFilter`) và trả thực thể; `AttachmentDB` giữ trong *Subsystem Design*. |
+| 4 | Khóa đồng thời, phiên và tính toàn vẹn giao dịch đã được tích hợp nhất quán? | **Đạt mức thiết kế** | Đọc/kiểm tra lại trạng thái dưới khóa ở `2.4`, `2.6`, `2.8`, `2.10`, `2.11`, `2.12`, `2.14`, `2.15`, `2.17`, `2.18`, `2.19`; thu hồi phiên DB trong cùng TX cập nhật quyền + `afterCommit` đóng SSE. *(Hiệu năng thực tế và độ chịu tải sẽ kiểm chứng ở giai đoạn Cài đặt & Kiểm thử.)* |
+| 5 | Bố cục tài liệu và khả năng truy vết cho Subsystem Design & Class Design? | **Sẵn sàng bàn giao** | VOPC đặt ngay sau Sequence cho từng bước; Bảng 3.1–3.4 và Hình 3.1–3.2 cung cấp chữ ký canonical và ma trận phụ thuộc gói; mã nguồn 192 PlantUML lưu đồng bộ trong `baseline-logs/`. |

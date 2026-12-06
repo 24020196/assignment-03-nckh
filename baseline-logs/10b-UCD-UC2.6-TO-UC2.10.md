@@ -37,7 +37,7 @@ S -> Form : submitAppeal(topicId, reason, evidenceFile)
 activate Form
 Form -> Mgr : submitGradeAppeal(studentId, topicId, dto, evidenceFile)
 activate Mgr
-opt [evidenceFile attached]
+opt evidenceFile attached
   Mgr -> IFile : uploadSecureAttachment(evidenceFile, APPEAL_EVIDENCE)
   activate IFile
   IFile --> Mgr : attachmentMetadata
@@ -53,7 +53,7 @@ Topic --> Mgr : updatedTopic
 deactivate Topic
 Mgr -> INotif : broadcastNotification(deanAndCouncilAccounts, newAppealNotif)
 activate INotif
-INotif --> Mgr : outboxSaved
+INotif --> Mgr : void
 deactivate INotif
 Mgr -> IAudit : recordImmutableLog(submitAppealEvent)
 activate IAudit
@@ -156,20 +156,20 @@ deactivate TokenStore
 SecFilter -> Mgr : submitGradeAppeal(studentId, topicId, dto, evidenceFile)
 activate Mgr
 Mgr -> Mgr : verifyStudentOwnsTopic(studentId, topicId)
-alt [Not a member of topic]
+alt Not a member of topic
   Mgr -> IAudit : recordImmutableLog(forbiddenAppealEvent)
   activate IAudit
   note right of IAudit : REQUIRES_NEW
   IAudit --> Mgr : auditLog
   deactivate IAudit
   Mgr --> SecFilter : error403Forbidden
-else [Authorized student]
+else Authorized student
   Mgr -> IFile : uploadSecureAttachment(evidenceFile, APPEAL_EVIDENCE)
   activate IFile
-  alt [File clean]
+  alt File clean
     IFile --> Mgr : attachmentMetadata
     Mgr --> SecFilter : appealCreated
-  else [Malware / Invalid / ClamAV error]
+  else Malware / Invalid / ClamAV error
     IFile --> Mgr : throw SecurityFileException
     deactivate IFile
     Mgr --> SecFilter : error422Or503
@@ -198,7 +198,7 @@ class GradeAppealSubmissionForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -226,9 +226,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-GradeAppealSubmissionForm "1" --> "1" SecurityFilterChain
+GradeAppealSubmissionForm "1" --> "1" GradeAppealManager
+GradeAppealManager ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" GradeAppealManager
 GradeAppealManager ..> IFileSecurityAndStorageSystem
 GradeAppealManager ..> IAuditLogSystem
 @enduml
@@ -265,7 +265,7 @@ activate TopicDB
 TopicDB --> Mgr : period
 deactivate TopicDB
 Mgr -> Mgr : verifyAppealWindow7WorkingDays(period.resultPublishDate, serverNow)
-alt [Within 7 working days]
+alt Within 7 working days
   Mgr -> EvalDB : saveGradeAppeal(pendingAppeal)
   activate EvalDB
   EvalDB --> Mgr : savedAppeal
@@ -276,14 +276,14 @@ alt [Within 7 working days]
   deactivate TopicDB
   Mgr -> INotif : broadcastNotification(deanAndCouncil, newAppealNotif)
   activate INotif
-  INotif --> Mgr : outboxSaved
+  INotif --> Mgr : void
   deactivate INotif
   Mgr -> IAudit : recordImmutableLog(submitAppealEvent)
   activate IAudit
   IAudit --> Mgr : auditLog
   deactivate IAudit
   Mgr --> Form : savedAppeal
-else [Expired > 7 working days]
+else Expired > 7 working days
   Mgr --> Form : throw AppealWindowExpiredException
 end
 deactivate Mgr
@@ -400,7 +400,7 @@ class GradeAppealManager {
   +submitGradeAppeal(studentId : String, topicId : String, dto : AppealSubmitDTO, evidenceFile : FileData) : GradeAppeal
 }
 
-GradeAppealSubmissionForm "1" ..> "1" GradeAppealApiController : HTTPS / multipart/form-data
+GradeAppealSubmissionForm ..> GradeAppealApiController : HTTPS / multipart/form-data
 GradeAppealApiController "1" --> "1" GradeAppealManager
 @enduml
 ```
@@ -408,10 +408,12 @@ GradeAppealApiController "1" --> "1" GradeAppealManager
 ### 2.6.5. Bước 5 — Thiết kế cuối cùng tích hợp tất cả (`Final Integrated Design` — UC 2.6)
 
 **Tinh chỉnh mô tả luồng sự kiện mức thiết kế:**
-1. Sinh viên mở `GradeAppealSubmissionForm`, gửi `POST /api/topics/{topicId}/appeals` (`multipart/form-data` + Cookie + CSRF) tới `SecurityFilterChain` → `GradeAppealApiController` → `GradeAppealManager`.
-2. Máy chủ xác nhận `@PreAuthorize("hasRole('STUDENT')")`, kiểm tra sinh viên thuộc đề tài (`ResearchTopicDB.existsMembership`) và còn trong cửa sổ 07 ngày làm việc kể từ `ResearchPeriod.resultPublishDate` (đối chiếu đồng hồ máy chủ).
-3. Nếu có tệp minh chứng, quét đồng bộ qua `IFileSecurityAndStorageSystem.uploadSecureAttachment(fileData, APPEAL_EVIDENCE)` (`R-03`, fail-closed).
-4. Trong `@Transactional`: lưu `GradeAppeal (PENDING)` qua `EvaluationDB`, cập nhật `ResearchTopic.status = UNDER_APPEAL` qua `ResearchTopicDB`, gửi thông báo Trưởng khoa/Hội đồng qua `INotificationSystem.broadcastNotification`, ghi `IAuditLogSystem.recordImmutableLog` (`REQUIRED`) → trả `HTTP 201 Created (GradeAppealDTO)`.
+1. Sinh viên gửi `POST /api/topics/{topicId}/appeals` (`multipart/form-data` + Cookie + CSRF) qua mẫu `Protected HTTP Request` → `GradeAppealApiController` → `GradeAppealManager.submitGradeAppeal`.
+2. Nếu có tệp minh chứng, quét đồng bộ trước khi giữ khóa DB lâu qua `IFileSecurityAndStorageSystem.uploadSecureAttachment(fileData, APPEAL_EVIDENCE)` (`R-03`, ≤ 50 MB, fail-closed; nếu TX rollback sau đó sẽ đánh dấu/dọn tệp mồ côi).
+3. Trong `@Transactional`:
+   - Khóa bản ghi đề tài `ResearchTopicDB.findTopicByIdForUpdate(topicId)` để **chống tạo hai đơn khiếu nại đồng thời** cho cùng một đề tài (kết hợp ràng buộc duy nhất cho đơn đang mở ở CSDL).
+   - Kiểm tra đủ 4 điều kiện: (a) sinh viên thuộc nhóm đề tài (`existsMembership`), (b) kết quả điểm đã được công bố (`serverNow >= period.resultPublishDate`), (c) còn trong cửa sổ **07 ngày làm việc** từ `resultPublishDate`, và (d) chưa có đơn khiếu nại đang mở (`!EvaluationDB.existsOpenAppealForTopic(topicId)`).
+   - Lưu `GradeAppeal (PENDING)` qua `EvaluationDB.saveGradeAppeal`, chuyển `ResearchTopic.status = UNDER_APPEAL` qua `ResearchTopicDB.saveTopic`, gửi thông báo Trưởng khoa/Hội đồng qua `INotificationSystem.broadcastNotification`, ghi `IAuditLogSystem.recordImmutableLog` (`REQUIRED`) → trả `HTTP 201 Created (GradeAppealDTO)`.
 
 ```plantuml
 @startuml
@@ -425,9 +427,9 @@ participant ":SecurityFilterChain" as SecFilter
 participant ":SessionTokenStore" as TokenStore
 participant ":GradeAppealApiController" as Api
 participant ":GradeAppealManager" as Mgr
+participant ":IFileSecurityAndStorageSystem" as IFile
 participant ":ResearchTopicDB" as TopicDB
 participant ":EvaluationDB" as EvalDB
-participant ":IFileSecurityAndStorageSystem" as IFile
 participant ":INotificationSystem" as INotif
 participant ":IAuditLogSystem" as IAudit
 
@@ -443,15 +445,24 @@ SecFilter -> Api : postGradeAppeal(topicId, dto, multipartEvidence)
 activate Api
 Api -> Mgr : submitGradeAppeal(studentId, topicId, dto, fileData)
 activate Mgr
-Mgr -> TopicDB : findTopicById(topicId)
+opt evidenceFile attached
+  Mgr -> IFile : uploadSecureAttachment(fileData, APPEAL_EVIDENCE)
+  activate IFile
+  note right of IFile : Sync ClamAV scan <= 50MB (R-03, fail-closed)\nOutside long DB lock
+  IFile --> Mgr : attachmentMetadata
+  deactivate IFile
+end
+note right of Mgr : @PreAuthorize("hasRole('STUDENT')")\n@Transactional (REQUIRED)
+Mgr -> TopicDB : findTopicByIdForUpdate(topicId)
 activate TopicDB
-TopicDB --> Mgr : topic
+note right of TopicDB : Pessimistic lock prevents concurrent duplicate appeals
+TopicDB --> Mgr : lockedTopic
 deactivate TopicDB
-Mgr -> TopicDB : existsMembership(studentId, topic.periodId)
+Mgr -> TopicDB : existsMembership(studentId, lockedTopic.periodId)
 activate TopicDB
 TopicDB --> Mgr : isMember
 deactivate TopicDB
-alt [Not authorized for topic]
+alt Not authorized for topic
   Mgr -> IAudit : recordImmutableLog(forbiddenAppealEvent)
   activate IAudit
   note right of IAudit : REQUIRES_NEW
@@ -459,24 +470,23 @@ alt [Not authorized for topic]
   deactivate IAudit
   Mgr --> Api : throw AccessDeniedException
   Api --> SecFilter : HTTP 403 Forbidden
-else [Authorized]
-  Mgr -> TopicDB : findPeriodById(topic.periodId)
+else Authorized member
+  Mgr -> TopicDB : findPeriodById(lockedTopic.periodId)
   activate TopicDB
   TopicDB --> Mgr : period
   deactivate TopicDB
+  Mgr -> EvalDB : existsOpenAppealForTopic(topicId)
+  activate EvalDB
+  EvalDB --> Mgr : hasOpenAppeal
+  deactivate EvalDB
   Mgr -> Mgr : verifyAppealWindow7WorkingDays(period.resultPublishDate, serverNow)
-  alt [Appeal window expired]
+  alt Duplicate open appeal exists
+    Mgr --> Api : throw DuplicateAppealException
+    Api --> SecFilter : HTTP 409 Conflict (ErrorDTO)
+  else Result not published OR appeal window > 7 working days
     Mgr --> Api : throw AppealWindowExpiredException
     Api --> SecFilter : HTTP 422 Unprocessable Entity (ErrorDTO)
-  else [Within 7 working days]
-    opt [evidenceFile attached]
-      Mgr -> IFile : uploadSecureAttachment(fileData, APPEAL_EVIDENCE)
-      activate IFile
-      note right of IFile : Sync ClamAV scan (R-03, fail-closed)
-      IFile --> Mgr : attachmentMetadata
-      deactivate IFile
-    end
-    note right of Mgr : @Transactional (REQUIRED)
+  else Published & within 7 working days & no open appeal
     Mgr -> EvalDB : saveGradeAppeal(pendingAppeal)
     activate EvalDB
     EvalDB --> Mgr : savedAppeal
@@ -487,7 +497,7 @@ else [Authorized]
     deactivate TopicDB
     Mgr -> INotif : broadcastNotification(deanAndCouncil, newAppealNotif)
     activate INotif
-    INotif --> Mgr : outboxSaved
+    INotif --> Mgr : void
     deactivate INotif
     Mgr -> IAudit : recordImmutableLog(submitAppealEvent)
     activate IAudit
@@ -516,12 +526,13 @@ class GradeAppealSubmissionForm {
   (from Presentation)
   --
   +submitAppeal(topicId : String, reason : String, evidenceFile : File) : void
+  +displayAppealOutcome() : void
 }
 
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -548,7 +559,7 @@ class GradeAppealManager {
 class ResearchTopicDB {
   (from Business Services::Persistence)
   --
-  +findTopicById(topicId : String) : ResearchTopic
+  +findTopicByIdForUpdate(topicId : String) : ResearchTopic
   +findPeriodById(periodId : String) : ResearchPeriod
   +existsMembership(studentId : String, periodId : String) : boolean
   +saveTopic(topic : ResearchTopic) : ResearchTopic
@@ -557,6 +568,7 @@ class ResearchTopicDB {
 class EvaluationDB {
   (from Business Services::Persistence)
   --
+  +existsOpenAppealForTopic(topicId : String) : boolean
   +saveGradeAppeal(appeal : GradeAppeal) : GradeAppeal
 }
 
@@ -600,9 +612,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-GradeAppealSubmissionForm "1" ..> "1" SecurityFilterChain
+GradeAppealSubmissionForm ..> GradeAppealApiController : HTTPS / multipart/form-data
+GradeAppealApiController ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" GradeAppealApiController
 GradeAppealApiController "1" --> "1" GradeAppealManager
 GradeAppealManager "1" --> "1" ResearchTopicDB
 GradeAppealManager "1" --> "1" EvaluationDB
@@ -615,7 +627,6 @@ EvaluationDB "1" --> "0..*" GradeAppeal
 ResearchTopic "1" -- "0..*" GradeAppeal
 @enduml
 ```
-
 ---
 
 ## 2.7. Đề xuất đề tài nghiên cứu (UC 2.7)
@@ -648,8 +659,8 @@ L -> Form : submitTopicProposal(proposalInput, outlineFile)
 activate Form
 Form -> Mgr : proposeTopic(lecturerId, dto, outlineFile)
 activate Mgr
-opt [outlineFile attached]
-  Mgr -> IFile : uploadSecureAttachment(outlineFile, TOPIC_DOCUMENT)
+opt outlineFile attached
+  Mgr -> IFile : uploadSecureAttachment(outlineFile, GUIDANCE_DOC)
   activate IFile
   IFile --> Mgr : attachmentMetadata
   deactivate IFile
@@ -660,7 +671,7 @@ Topic --> Mgr : researchTopic
 deactivate Topic
 Mgr -> INotif : broadcastNotification(councilAccounts, newProposalNotif)
 activate INotif
-INotif --> Mgr : outboxSaved
+INotif --> Mgr : void
 deactivate INotif
 Mgr -> IAudit : recordImmutableLog(proposeTopicEvent)
 activate IAudit
@@ -753,8 +764,8 @@ deactivate TokenStore
 SecFilter -> Mgr : proposeTopic(lecturerId, dto, outlineFile)
 activate Mgr
 note right of Mgr : @PreAuthorize("hasRole('LECTURER')")
-opt [outlineFile attached]
-  Mgr -> IFile : uploadSecureAttachment(outlineFile, TOPIC_DOCUMENT)
+opt outlineFile attached
+  Mgr -> IFile : uploadSecureAttachment(outlineFile, GUIDANCE_DOC)
   activate IFile
   IFile --> Mgr : attachmentMetadata
   deactivate IFile
@@ -783,7 +794,7 @@ class TopicProposalForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -804,9 +815,9 @@ interface IFileSecurityAndStorageSystem <<Interface>> {
   +uploadSecureAttachment(file : FileData, type : AttachmentType) : AttachmentMetadata
 }
 
-TopicProposalForm "1" --> "1" SecurityFilterChain
+TopicProposalForm "1" --> "1" TopicCatalogManager
+TopicCatalogManager ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" TopicCatalogManager
 TopicCatalogManager ..> IFileSecurityAndStorageSystem
 @enduml
 ```
@@ -837,7 +848,7 @@ Mgr -> TopicDB : findActivePeriod()
 activate TopicDB
 TopicDB --> Mgr : activePeriod
 deactivate TopicDB
-alt [Proposal window open & 1 <= maxStudents <= 5]
+alt Proposal window open & 1 <= maxStudents <= 5
   Mgr -> TopicDB : saveTopic(newPendingTopic)
   activate TopicDB
   TopicDB --> Mgr : savedTopic
@@ -848,14 +859,14 @@ alt [Proposal window open & 1 <= maxStudents <= 5]
   deactivate UserDB
   Mgr -> INotif : broadcastNotification(councilAccounts, newProposalNotif)
   activate INotif
-  INotif --> Mgr : outboxSaved
+  INotif --> Mgr : void
   deactivate INotif
   Mgr -> IAudit : recordImmutableLog(proposeTopicEvent)
   activate IAudit
   IAudit --> Mgr : auditLog
   deactivate IAudit
   Mgr --> Form : savedTopic
-else [Period closed or invalid quota]
+else Period closed or invalid quota
   Mgr --> Form : throw BusinessRuleException
 end
 deactivate Mgr
@@ -968,7 +979,7 @@ class TopicCatalogManager {
   +proposeTopic(lecturerId : String, dto : TopicProposalDTO, file : FileData) : ResearchTopic
 }
 
-TopicProposalForm "1" ..> "1" TopicCatalogApiController : HTTPS / multipart/form-data
+TopicProposalForm ..> TopicCatalogApiController : HTTPS / multipart/form-data
 TopicCatalogApiController "1" --> "1" TopicCatalogManager
 @enduml
 ```
@@ -978,7 +989,7 @@ TopicCatalogApiController "1" --> "1" TopicCatalogManager
 **Tinh chỉnh mô tả luồng sự kiện mức thiết kế:**
 1. Giảng viên gửi `POST /api/topics` (`multipart/form-data` + Cookie + CSRF) qua `SecurityFilterChain` → `TopicCatalogApiController` → `TopicCatalogManager.proposeTopic`.
 2. Máy chủ kiểm tra `@PreAuthorize("hasRole('LECTURER')")`, đối chiếu đợt đang mở (`ResearchTopicDB.findActivePeriod`) theo đồng hồ máy chủ và chỉ tiêu `1 <= maxStudents <= 5`.
-3. Nếu đính kèm đề cương, gọi `IFileSecurityAndStorageSystem.uploadSecureAttachment(fileData, TOPIC_DOCUMENT)` (quét `ClamAV` đồng bộ, fail-closed).
+3. Nếu đính kèm đề cương, gọi `IFileSecurityAndStorageSystem.uploadSecureAttachment(fileData, GUIDANCE_DOC)` (hợp đồng enum `GUIDANCE_DOC` theo `DE 2.4.2`, quét `ClamAV` đồng bộ ≤ 50 MB, fail-closed; đánh dấu/dọn tệp mồ côi nếu giao dịch DB rollback).
 4. Trong `@Transactional`: lưu `ResearchTopic (PENDING_APPROVAL, isCoreLocked = false)` qua `ResearchTopicDB.saveTopic`, truy vấn danh sách Hội đồng từ `UserDB`, gửi `INotificationSystem.broadcastNotification` và ghi `IAuditLogSystem.recordImmutableLog` (`REQUIRED`) → trả `HTTP 201 Created (TopicDetailDTO)`.
 
 ```plantuml
@@ -1016,12 +1027,12 @@ Mgr -> TopicDB : findActivePeriod()
 activate TopicDB
 TopicDB --> Mgr : activePeriodOrNull
 deactivate TopicDB
-alt [Proposal window closed or maxStudents not in 1..5]
+alt Proposal window closed or maxStudents not in 1..5
   Mgr --> Api : throw BusinessRuleException
   Api --> SecFilter : HTTP 422 Unprocessable Entity (ErrorDTO)
-else [Valid proposal]
-  opt [outlineFile attached]
-    Mgr -> IFile : uploadSecureAttachment(fileData, TOPIC_DOCUMENT)
+else Valid proposal
+  opt outlineFile attached
+    Mgr -> IFile : uploadSecureAttachment(fileData, GUIDANCE_DOC)
     activate IFile
     IFile --> Mgr : attachmentMetadata
     deactivate IFile
@@ -1037,7 +1048,7 @@ else [Valid proposal]
   deactivate UserDB
   Mgr -> INotif : broadcastNotification(councilAccounts, newProposalNotif)
   activate INotif
-  INotif --> Mgr : outboxSaved
+  INotif --> Mgr : void
   deactivate INotif
   Mgr -> IAudit : recordImmutableLog(proposeTopicEvent)
   activate IAudit
@@ -1070,7 +1081,7 @@ class TopicProposalForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -1138,9 +1149,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-TopicProposalForm "1" ..> "1" SecurityFilterChain
+TopicProposalForm ..> TopicCatalogApiController : HTTPS/JSON
+TopicCatalogApiController ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" TopicCatalogApiController
 TopicCatalogApiController "1" --> "1" TopicCatalogManager
 TopicCatalogManager "1" --> "1" ResearchTopicDB
 TopicCatalogManager "1" --> "1" UserDB
@@ -1200,7 +1211,7 @@ Mem --> Mgr : membership
 deactivate Mem
 Mgr -> INotif : sendUserNotification(studentAccount, approvalNotif)
 activate INotif
-INotif --> Mgr : outboxSaved
+INotif --> Mgr : void
 deactivate INotif
 Mgr -> IAudit : recordImmutableLog(approveStudentEvent)
 activate IAudit
@@ -1308,14 +1319,14 @@ deactivate TokenStore
 SecFilter -> Mgr : approveStudentRegistration(lecturerId, registrationId)
 activate Mgr
 Mgr -> Mgr : verifyLecturerOwnsTopic(lecturerId, registration.topicId)
-alt [Not supervisor of this topic]
+alt Not supervisor of this topic
   Mgr -> IAudit : recordImmutableLog(forbiddenApprovalEvent)
   activate IAudit
   note right of IAudit : REQUIRES_NEW
   IAudit --> Mgr : auditLog
   deactivate IAudit
   Mgr --> SecFilter : error403Forbidden
-else [Authorized supervisor]
+else Authorized supervisor
   Mgr --> SecFilter : approvedRegistration
   deactivate Mgr
 end
@@ -1341,7 +1352,7 @@ class ApplicantApprovalForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -1363,9 +1374,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-ApplicantApprovalForm "1" --> "1" SecurityFilterChain
+ApplicantApprovalForm "1" --> "1" TopicRegistrationManager
+TopicRegistrationManager ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" TopicRegistrationManager
 TopicRegistrationManager ..> IAuditLogSystem
 @enduml
 ```
@@ -1409,7 +1420,7 @@ activate TopicDB
 TopicDB --> Mgr : alreadyApproved
 deactivate TopicDB
 
-alt [!alreadyApproved & approvedCount < maxStudents & reg.status == PENDING]
+alt !alreadyApproved & approvedCount < maxStudents & reg.status == PENDING
   Mgr -> TopicDB : saveMembership(studentPeriodMembership)
   activate TopicDB
   note right of TopicDB : UNIQUE(studentId, periodId)
@@ -1427,26 +1438,26 @@ alt [!alreadyApproved & approvedCount < maxStudents & reg.status == PENDING]
   activate TopicDB
   TopicDB --> Mgr : updatedTopic
   deactivate TopicDB
-  opt [updatedTopic.approvedCount == updatedTopic.maxStudents]
+  opt updatedTopic.approvedCount == updatedTopic.maxStudents
     Mgr -> TopicDB : rejectRemainingPendingForTopic(updatedTopic.topicId, "FULL_QUOTA")
     activate TopicDB
     TopicDB --> Mgr : autoRejectedRegs
     deactivate TopicDB
     Mgr -> INotif : broadcastNotification(rejectedStudents, fullQuotaNotif)
     activate INotif
-    INotif --> Mgr : outboxSaved
+    INotif --> Mgr : void
     deactivate INotif
   end
   Mgr -> INotif : sendUserNotification(studentAccount, approvalNotif)
   activate INotif
-  INotif --> Mgr : outboxSaved
+  INotif --> Mgr : void
   deactivate INotif
   Mgr -> IAudit : recordImmutableLog(approveStudentEvent)
   activate IAudit
   IAudit --> Mgr : auditLog
   deactivate IAudit
   Mgr --> Form : savedReg
-else [Already approved in period OR Quota full]
+else Already approved in period OR Quota full
   Mgr --> Form : throw ConcurrencyConflictException (rollback TX)
 end
 deactivate Mgr
@@ -1540,7 +1551,7 @@ participant ":TopicRegistrationManager" as Mgr
 
 L -> Form : approveOrRejectRegistration(registrationId, decision, reason)
 activate Form
-alt [Approve]
+alt Approve
   Form -> Api : POST /api/registrations/{id}/approve (Cookie + CSRF)
   activate Api
   Api -> Mgr : approveStudentRegistration(lecturerId, id)
@@ -1549,7 +1560,7 @@ alt [Approve]
   deactivate Mgr
   Api --> Form : HTTP 200 OK (RegistrationDTO)
   deactivate Api
-else [Reject]
+else Reject
   Form -> Api : POST /api/registrations/{id}/reject (RejectReasonDTO + Cookie + CSRF)
   activate Api
   Api -> Mgr : rejectStudentRegistration(lecturerId, id, reason)
@@ -1593,7 +1604,7 @@ class TopicRegistrationManager {
   +rejectStudentRegistration(lecturerId : String, registrationId : String, reason : String) : TopicRegistration
 }
 
-ApplicantApprovalForm "1" ..> "1" TopicRegistrationApiController : HTTPS/JSON (Fetch API)
+ApplicantApprovalForm ..> TopicRegistrationApiController : HTTPS/JSON (Fetch API)
 TopicRegistrationApiController "1" --> "1" TopicRegistrationManager
 @enduml
 ```
@@ -1601,8 +1612,12 @@ TopicRegistrationApiController "1" --> "1" TopicRegistrationManager
 ### 2.8.5. Bước 5 — Thiết kế cuối cùng tích hợp tất cả (`Final Integrated Design` — UC 2.8)
 
 **Tinh chỉnh mô tả luồng sự kiện mức thiết kế:**
-1. **Phê duyệt (`POST /api/registrations/{id}/approve`):** `SecurityFilterChain` xác thực phiên & CSRF → `@PreAuthorize("hasRole('LECTURER')")` + xác nhận GVHD sở hữu đề tài → trong `@Transactional` khóa bi quan `Account(SV) → ResearchTopic` (`SELECT ... FOR UPDATE` + `refresh`, `B2`) → kiểm tra chưa có `StudentPeriodMembership` và còn chỉ tiêu → tạo `StudentPeriodMembership` (`UNIQUE(studentId, periodId)`), cập nhật đơn `APPROVED`, hủy đơn chờ khác của SV, tăng `approvedCount` (nếu đầy đặt `FULL_QUOTA` & từ chối các đơn chờ còn lại) → lưu Outbox (`INotificationSystem`) + `IAuditLogSystem` cùng commit → trả `HTTP 200 OK` (nếu xung đột trả `HTTP 409 Conflict`).
-2. **Từ chối (`POST /api/registrations/{id}/reject`):** Bắt buộc `reason` không rỗng (thiếu trả `422`), cập nhật `REJECTED`, gửi thông báo lý do cho SV và ghi Audit trong cùng giao dịch → trả `HTTP 200 OK`.
+1. **Phê duyệt (`POST /api/registrations/{id}/approve`):** Qua mẫu `Protected HTTP Request` (`@PreAuthorize("hasRole('LECTURER')")`) → trong `@Transactional`:
+   - Nạp sơ bộ `registrationId` để lấy `studentId`, `topicId`, sau đó khóa bi quan theo thứ tự cố định **`Account (SV) → ResearchTopic`** qua `ResearchTopicDB.lockStudentAndTopic(studentId, topicId)` kèm `refresh` (`B2`).
+   - **Đọc lại bản ghi đơn đăng ký (`findRegistrationByIdForUpdate`) và ca đăng ký (`findShiftById`) dưới khóa**, xác nhận đầy đủ 5 điều kiện hiện hành: (a) `freshTopic.supervisorId == lecturerId`, (b) `freshReg.status == PENDING`, (c) ca đăng ký/đợt còn cho phép xét duyệt và `freshTopic.status == APPROVED`, (d) `!existsMembership(studentId, periodId)`, (e) `approvedCount < maxStudents`.
+   - Tạo `StudentPeriodMembership` (`UNIQUE(studentId, periodId)`), cập nhật `freshReg → APPROVED`, hủy toàn bộ đơn chờ khác của SV trong cùng đợt (`cancelOtherPendingRegistrations`), tăng `approvedCount`; nếu chạm trần `maxStudents` đặt `freshTopic.status = FULL_QUOTA`, tự động từ chối các đơn chờ còn lại của đề tài (`rejectRemainingPendingForTopic`) và gửi thông báo tới các SV bị từ chối tự động.
+   - Lưu Outbox (`INotificationSystem`) và `IAuditLogSystem` cùng commit → trả `HTTP 200 OK` (nếu đơn không còn `PENDING` / hết chỉ tiêu / SV đã trúng tuyển / ca đã đóng trả `HTTP 409 Conflict`).
+2. **Từ chối (`POST /api/registrations/{id}/reject`):** Kiểm tra `reason` không rỗng (trống trả `422`) → trong `@Transactional` khóa đơn (`findRegistrationByIdForUpdate`) và nạp `ResearchTopic` kiểm tra `topic.supervisorId == lecturerId` (`403` + Audit `REQUIRES_NEW` nếu sai quyền) và `freshReg.status == PENDING` (`409` nếu đã xử lý) → cập nhật `REJECTED`, gửi thông báo lý do cho SV và ghi Audit cùng commit → trả `HTTP 200 OK`.
 
 ```plantuml
 @startuml
@@ -1622,7 +1637,7 @@ participant ":IAuditLogSystem" as IAudit
 
 L -> Form : decideRegistration(registrationId, action, reason)
 activate Form
-alt [Approve]
+alt Approve
   Form -> SecFilter : POST /api/registrations/{id}/approve (Cookie + CSRF)
   activate SecFilter
   SecFilter -> TokenStore : validate(opaqueToken)
@@ -1636,14 +1651,22 @@ alt [Approve]
   note right of Mgr : @PreAuthorize("hasRole('LECTURER')")\n@Transactional (REQUIRED)
   Mgr -> TopicDB : findRegistrationById(registrationId)
   activate TopicDB
-  TopicDB --> Mgr : reg
+  TopicDB --> Mgr : regRef
   deactivate TopicDB
-  Mgr -> TopicDB : lockStudentAndTopic(reg.studentId, reg.topicId)
+  Mgr -> TopicDB : lockStudentAndTopic(regRef.studentId, regRef.topicId)
   activate TopicDB
   note right of TopicDB : Fixed lock order: Account(SV) -> ResearchTopic\nSELECT ... FOR UPDATE + refresh (B2)
   TopicDB --> Mgr : freshTopic
   deactivate TopicDB
-  alt [freshTopic.supervisorId != lecturerId]
+  Mgr -> TopicDB : findRegistrationByIdForUpdate(registrationId)
+  activate TopicDB
+  TopicDB --> Mgr : freshReg
+  deactivate TopicDB
+  Mgr -> TopicDB : findShiftById(freshTopic.shiftId)
+  activate TopicDB
+  TopicDB --> Mgr : shift
+  deactivate TopicDB
+  alt freshTopic.supervisorId != lecturerId
     Mgr -> IAudit : recordImmutableLog(forbiddenApprovalEvent)
     activate IAudit
     note right of IAudit : REQUIRES_NEW
@@ -1651,41 +1674,42 @@ alt [Approve]
     deactivate IAudit
     Mgr --> Api : throw AccessDeniedException
     Api --> SecFilter : HTTP 403 Forbidden
-  else [Authorized supervisor]
-    Mgr -> TopicDB : existsMembership(reg.studentId, freshTopic.periodId)
+  else Authorized supervisor
+    Mgr -> TopicDB : existsMembership(freshReg.studentId, freshTopic.periodId)
     activate TopicDB
     TopicDB --> Mgr : alreadyApproved
     deactivate TopicDB
-    alt [!alreadyApproved & freshTopic.approvedCount < freshTopic.maxStudents]
+    alt freshReg.status == PENDING & shift allows approval & freshTopic.status == APPROVED & !alreadyApproved & approvedCount < maxStudents
       Mgr -> TopicDB : saveMembership(membership)
       activate TopicDB
+      note right of TopicDB : UNIQUE(studentId, periodId)
       TopicDB --> Mgr : savedMembership
       deactivate TopicDB
       Mgr -> TopicDB : saveRegistration(approvedReg)
       activate TopicDB
       TopicDB --> Mgr : savedReg
       deactivate TopicDB
-      Mgr -> TopicDB : cancelOtherPendingRegistrations(reg.studentId, freshTopic.periodId, reg.registrationId)
+      Mgr -> TopicDB : cancelOtherPendingRegistrations(freshReg.studentId, freshTopic.periodId, freshReg.registrationId)
       activate TopicDB
-      TopicDB --> Mgr : cancelled
+      TopicDB --> Mgr : cancelledCount
       deactivate TopicDB
-      Mgr -> TopicDB : saveTopic(updatedTopic)
+      Mgr -> TopicDB : saveTopic(updatedTopicWithStatus)
       activate TopicDB
       TopicDB --> Mgr : savedTopic
       deactivate TopicDB
-      opt [savedTopic.approvedCount == savedTopic.maxStudents]
+      opt savedTopic.approvedCount == savedTopic.maxStudents (status = FULL_QUOTA)
         Mgr -> TopicDB : rejectRemainingPendingForTopic(savedTopic.topicId, "FULL_QUOTA")
         activate TopicDB
-        TopicDB --> Mgr : autoRejected
+        TopicDB --> Mgr : autoRejectedRegs
         deactivate TopicDB
         Mgr -> INotif : broadcastNotification(rejectedStudents, fullQuotaNotif)
         activate INotif
-        INotif --> Mgr : outboxSaved
+        INotif --> Mgr : void
         deactivate INotif
       end
       Mgr -> INotif : sendUserNotification(studentAccount, approvalNotif)
       activate INotif
-      INotif --> Mgr : outboxSaved
+      INotif --> Mgr : void
       deactivate INotif
       Mgr -> IAudit : recordImmutableLog(approveStudentEvent)
       activate IAudit
@@ -1693,7 +1717,7 @@ alt [Approve]
       deactivate IAudit
       Mgr --> Api : savedReg
       Api --> SecFilter : HTTP 200 OK (RegistrationDTO)
-    else [Quota full or student already approved]
+    else Registration not PENDING / Shift closed / Quota full / Already approved
       Mgr --> Api : throw ConcurrencyConflictException
       deactivate Mgr
       Api --> SecFilter : HTTP 409 Conflict (ErrorDTO)
@@ -1702,7 +1726,7 @@ alt [Approve]
   end
   SecFilter --> Form : response
   deactivate SecFilter
-else [Reject with mandatory reason]
+else Reject with mandatory reason
   Form -> SecFilter : POST /api/registrations/{id}/reject (RejectReasonDTO + Cookie + CSRF)
   activate SecFilter
   SecFilter -> TokenStore : validate(opaqueToken)
@@ -1713,26 +1737,48 @@ else [Reject with mandatory reason]
   activate Api
   Api -> Mgr : rejectStudentRegistration(lecturerId, registrationId, req.reason)
   activate Mgr
-  alt [Reason is blank]
+  alt Reason is blank
     Mgr --> Api : throw ValidationException
     Api --> SecFilter : HTTP 422 Unprocessable Entity
-  else [Valid reason & authorized supervisor]
-    Mgr -> TopicDB : saveRegistration(rejectedReg)
+  else Non-blank reason
+    note right of Mgr : @Transactional (REQUIRED)
+    Mgr -> TopicDB : findRegistrationByIdForUpdate(registrationId)
     activate TopicDB
-    TopicDB --> Mgr : savedReg
+    TopicDB --> Mgr : freshReg
     deactivate TopicDB
-    Mgr -> INotif : sendUserNotification(studentAccount, rejectionNotif)
-    activate INotif
-    INotif --> Mgr : outboxSaved
-    deactivate INotif
-    Mgr -> IAudit : recordImmutableLog(rejectStudentEvent)
-    activate IAudit
-    IAudit --> Mgr : auditLog
-    deactivate IAudit
-    Mgr --> Api : savedReg
-    deactivate Mgr
-    Api --> SecFilter : HTTP 200 OK (RegistrationDTO)
-    deactivate Api
+    Mgr -> TopicDB : findTopicById(freshReg.topicId)
+    activate TopicDB
+    TopicDB --> Mgr : topic
+    deactivate TopicDB
+    alt topic.supervisorId != lecturerId
+      Mgr -> IAudit : recordImmutableLog(forbiddenRejectEvent)
+      activate IAudit
+      note right of IAudit : REQUIRES_NEW
+      IAudit --> Mgr : auditLog
+      deactivate IAudit
+      Mgr --> Api : throw AccessDeniedException
+      Api --> SecFilter : HTTP 403 Forbidden
+    else freshReg.status != PENDING
+      Mgr --> Api : throw ConcurrencyConflictException
+      Api --> SecFilter : HTTP 409 Conflict
+    else Authorized & PENDING
+      Mgr -> TopicDB : saveRegistration(rejectedReg)
+      activate TopicDB
+      TopicDB --> Mgr : savedReg
+      deactivate TopicDB
+      Mgr -> INotif : sendUserNotification(studentAccount, rejectionNotif)
+      activate INotif
+      INotif --> Mgr : void
+      deactivate INotif
+      Mgr -> IAudit : recordImmutableLog(rejectStudentEvent)
+      activate IAudit
+      IAudit --> Mgr : auditLog
+      deactivate IAudit
+      Mgr --> Api : savedReg
+      deactivate Mgr
+      Api --> SecFilter : HTTP 200 OK (RegistrationDTO)
+      deactivate Api
+    end
   end
   SecFilter --> Form : response
   deactivate SecFilter
@@ -1751,14 +1797,14 @@ skinparam shadowing false
 class ApplicantApprovalForm {
   (from Presentation)
   --
-  +approveRegistration(registrationId : String) : void
-  +rejectRegistration(registrationId : String, reason : String) : void
+  +decideRegistration(registrationId : String, action : ApprovalActionEnum, reason : String) : void
+  +displayOutcome() : void
 }
 
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -1787,6 +1833,9 @@ class ResearchTopicDB {
   (from Business Services::Persistence)
   --
   +findRegistrationById(registrationId : String) : TopicRegistration
+  +findRegistrationByIdForUpdate(registrationId : String) : TopicRegistration
+  +findTopicById(topicId : String) : ResearchTopic
+  +findShiftById(shiftId : String) : RegistrationShift
   +lockStudentAndTopic(studentId : String, topicId : String) : ResearchTopic
   +existsMembership(studentId : String, periodId : String) : boolean
   +saveMembership(m : StudentPeriodMembership) : StudentPeriodMembership
@@ -1796,9 +1845,16 @@ class ResearchTopicDB {
   +rejectRemainingPendingForTopic(topicId : String, reason : String) : List<TopicRegistration>
 }
 
+class RegistrationShift {
+  (from Business Services::Domain::ResearchTopic)
+  -shiftId : String
+  -status : ShiftStatusEnum
+}
+
 class ResearchTopic {
   (from Business Services::Domain::ResearchTopic)
   -topicId : String
+  -shiftId : String
   -periodId : String
   -supervisorId : String
   -maxStudents : int
@@ -1835,13 +1891,14 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-ApplicantApprovalForm "1" ..> "1" SecurityFilterChain
+ApplicantApprovalForm ..> TopicRegistrationApiController : HTTPS/JSON
+TopicRegistrationApiController ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" TopicRegistrationApiController
 TopicRegistrationApiController "1" --> "1" TopicRegistrationManager
 TopicRegistrationManager "1" --> "1" ResearchTopicDB
 TopicRegistrationManager ..> INotificationSystem
 TopicRegistrationManager ..> IAuditLogSystem
+ResearchTopicDB "1" --> "0..*" RegistrationShift
 ResearchTopicDB "1" --> "0..*" ResearchTopic
 ResearchTopicDB "1" --> "0..*" TopicRegistration
 ResearchTopicDB "1" --> "0..*" StudentPeriodMembership
@@ -1849,7 +1906,6 @@ ResearchTopic "1" -- "0..*" TopicRegistration
 ResearchTopic "1" -- "0..*" StudentPeriodMembership
 @enduml
 ```
-
 ---
 
 ## 2.9. Theo dõi báo cáo (UC 2.9)
@@ -1877,7 +1933,7 @@ participant ":ProgressReport" as Report
 participant ":INotificationSystem" as INotif
 participant ":IAuditLogSystem" as IAudit
 
-opt [Download student report file]
+opt Download student report file
   L -> Form : downloadReportFile(reportId, fileId)
   activate Form
   Form -> Mgr : downloadReportFile(lecturerId, reportId, fileId)
@@ -1891,7 +1947,7 @@ opt [Download student report file]
   Form --> L : saveFile()
 end
 
-alt [Evaluate submitted report]
+alt Evaluate submitted report
   L -> Form : submitProcessScore(reportId, score, comment)
   Form -> Mgr : evaluateProgressReport(lecturerId, reportId, score, comment)
   activate Mgr
@@ -1905,18 +1961,18 @@ alt [Evaluate submitted report]
   deactivate IAudit
   Mgr -> INotif : broadcastNotification(groupMembers, processGradeNotif)
   activate INotif
-  INotif --> Mgr : outboxSaved
+  INotif --> Mgr : void
   deactivate INotif
   Mgr --> Form : evaluatedReport
   deactivate Mgr
   Form --> L : showEvaluationSaved()
-else [Send overdue reminder]
+else Send overdue reminder
   L -> Form : sendOverdueReminder(topicId)
   Form -> Mgr : sendOverdueReminder(lecturerId, topicId)
   activate Mgr
   Mgr -> INotif : broadcastNotification(groupMembers, overdueReminderNotif)
   activate INotif
-  INotif --> Mgr : outboxSaved
+  INotif --> Mgr : void
   deactivate INotif
   Mgr --> Form : reminderSent
   deactivate Mgr
@@ -2010,20 +2066,20 @@ deactivate TokenStore
 SecFilter -> Mgr : downloadReportFile(lecturerId, reportId, fileId)
 activate Mgr
 Mgr -> Mgr : verifyLecturerSupervisesReport(lecturerId, reportId)
-alt [Not supervisor of this topic]
+alt Not supervisor of this topic
   Mgr -> IAudit : recordImmutableLog(forbiddenDownloadEvent)
   activate IAudit
   note right of IAudit : REQUIRES_NEW
   IAudit --> Mgr : auditLog
   deactivate IAudit
   Mgr --> SecFilter : error403Forbidden
-else [Authorized supervisor]
+else Authorized supervisor
   Mgr -> IFile : retrieveAttachment(fileId)
   activate IFile
-  alt [CLEAN & exists]
+  alt CLEAN & exists
     IFile --> Mgr : fileData
     Mgr --> SecFilter : fileData
-  else [Unavailable / not CLEAN]
+  else Unavailable / not CLEAN
     IFile --> Mgr : throw AttachmentUnavailableException
     deactivate IFile
     Mgr --> SecFilter : error404NotFound
@@ -2052,7 +2108,7 @@ class ReportTrackingForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -2080,9 +2136,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-ReportTrackingForm "1" --> "1" SecurityFilterChain
+ReportTrackingForm "1" --> "1" ReportTrackingManager
+ReportTrackingManager ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" ReportTrackingManager
 ReportTrackingManager ..> IFileSecurityAndStorageSystem
 ReportTrackingManager ..> IAuditLogSystem
 @enduml
@@ -2123,7 +2179,7 @@ IAudit --> Mgr : auditLog
 deactivate IAudit
 Mgr -> INotif : broadcastNotification(groupMembers, processGradeNotif)
 activate INotif
-INotif --> Mgr : outboxSaved
+INotif --> Mgr : void
 deactivate INotif
 Mgr --> Form : savedReport
 deactivate Mgr
@@ -2238,7 +2294,7 @@ class ReportTrackingManager {
   +sendOverdueReminder(lecturerId : String, topicId : String) : void
 }
 
-ReportTrackingForm "1" ..> "1" ProgressReportApiController : HTTPS/JSON (Fetch API)
+ReportTrackingForm ..> ProgressReportApiController : HTTPS/JSON (Fetch API)
 ProgressReportApiController "1" --> "1" ReportTrackingManager
 @enduml
 ```
@@ -2246,9 +2302,9 @@ ProgressReportApiController "1" --> "1" ReportTrackingManager
 ### 2.9.5. Bước 5 — Thiết kế cuối cùng tích hợp tất cả (`Final Integrated Design` — UC 2.9)
 
 **Tinh chỉnh mô tả luồng sự kiện mức thiết kế:**
-1. GVHD tải tệp báo cáo (`GET /api/reports/{reportId}/files/{fileId}`): xác thực phiên, kiểm tra quyền GVHD sở hữu đề tài, gọi `IFileSecurityAndStorageSystem.retrieveAttachment(fileId)` (từ chối trả `403`, không tồn tại/chưa sạch trả `404` theo `B4`).
-2. GVHD chấm điểm quá trình (`PUT /api/reports/{reportId}/evaluation`, CSRF): kiểm tra điểm trong `[0.0, 10.0]`, lưu `ProgressReport` qua `ResearchTopicDB`, ghi `IAuditLogSystem` (giá trị cũ/mới) và phát `INotificationSystem.broadcastNotification` cho nhóm SV trong cùng `@Transactional`.
-3. GVHD nhắc hạn (`POST /api/topics/{topicId}/reports/remind`, CSRF): phát thông báo nhắc nộp qua `INotificationSystem.broadcastNotification`.
+1. GVHD tải tệp báo cáo (`GET /api/reports/{reportId}/files/{fileId}`): qua mẫu `Protected HTTP Request`, xác nhận GVHD sở hữu đề tài và **`fileId == report.attachmentFileId`** (tránh IDOR), rồi gọi `IFileSecurityAndStorageSystem.retrieveAttachment(fileId)` (từ chối trả `403`, không khớp/chưa sạch/unavailable trả `404` theo `B4`).
+2. GVHD chấm điểm quá trình (`PUT /api/reports/{reportId}/evaluation`, CSRF): kiểm tra điểm trong `[0.0, 10.0]` và đề tài chưa chốt điểm nghiệm thu/khóa đợt, lưu `ProgressReport` qua `ResearchTopicDB`, bảo toàn lịch sử thay đổi qua `IAuditLogSystem` (giá trị cũ/mới) và phát `INotificationSystem.broadcastNotification` cho nhóm SV trong cùng `@Transactional`.
+3. GVHD nhắc hạn (`POST /api/topics/{topicId}/reports/remind`, CSRF): kiểm tra quyền GVHD và áp dụng giới hạn chống gửi nhắc lặp không chủ ý (cooldown theo `topicId`) trước khi phát `INotificationSystem.broadcastNotification`.
 
 ```plantuml
 @startuml
@@ -2267,7 +2323,7 @@ participant ":IFileSecurityAndStorageSystem" as IFile
 participant ":INotificationSystem" as INotif
 participant ":IAuditLogSystem" as IAudit
 
-opt [Download submitted report file]
+opt Download submitted report file
   L -> Form : downloadReportFile(reportId, fileId)
   activate Form
   Form -> SecFilter : GET /api/reports/{reportId}/files/{fileId} (Cookie)
@@ -2286,11 +2342,11 @@ opt [Download submitted report file]
   deactivate TopicDB
   Mgr -> IFile : retrieveAttachment(fileId)
   activate IFile
-  alt [Authorized & CLEAN]
+  alt Authorized & CLEAN
     IFile --> Mgr : fileData
     Mgr --> Api : fileData
     Api --> SecFilter : HTTP 200 OK (stream)
-  else [Forbidden / Not found or unavailable]
+  else Forbidden / Not found or unavailable
     IFile --> Mgr : throw AccessDeniedOrUnavailableException
     deactivate IFile
     Mgr --> Api : error403Or404
@@ -2303,7 +2359,7 @@ opt [Download submitted report file]
   Form --> L : saveOrShowError()
 end
 
-alt [Evaluate submitted report]
+alt Evaluate submitted report
   L -> Form : submitProcessScore(reportId, score, comment)
   Form -> SecFilter : PUT /api/reports/{reportId}/evaluation (DTO + Cookie + CSRF)
   activate SecFilter
@@ -2320,7 +2376,7 @@ alt [Evaluate submitted report]
   activate TopicDB
   TopicDB --> Mgr : report
   deactivate TopicDB
-  alt [Score in 0..10 & authorized supervisor]
+  alt Score in 0..10 & authorized supervisor
     Mgr -> TopicDB : saveProgressReport(evaluatedReport)
     activate TopicDB
     TopicDB --> Mgr : savedReport
@@ -2331,11 +2387,11 @@ alt [Evaluate submitted report]
     deactivate IAudit
     Mgr -> INotif : broadcastNotification(groupMembers, processGradeNotif)
     activate INotif
-    INotif --> Mgr : outboxSaved
+    INotif --> Mgr : void
     deactivate INotif
     Mgr --> Api : savedReport
     Api --> SecFilter : HTTP 200 OK (ProgressReportDTO)
-  else [Invalid score or forbidden]
+  else Invalid score or forbidden
     Mgr --> Api : throw ValidationOrAccessException
     deactivate Mgr
     Api --> SecFilter : HTTP 422 / 403
@@ -2343,7 +2399,7 @@ alt [Evaluate submitted report]
   end
   SecFilter --> Form : response
   deactivate SecFilter
-else [Send overdue reminder]
+else Send overdue reminder
   L -> Form : sendOverdueReminder(topicId)
   Form -> SecFilter : POST /api/topics/{topicId}/reports/remind (Cookie + CSRF)
   activate SecFilter
@@ -2361,7 +2417,7 @@ else [Send overdue reminder]
   deactivate TopicDB
   Mgr -> INotif : broadcastNotification(groupMembers, overdueReminderNotif)
   activate INotif
-  INotif --> Mgr : outboxSaved
+  INotif --> Mgr : void
   deactivate INotif
   Mgr --> Api : void
   deactivate Mgr
@@ -2392,7 +2448,7 @@ class ReportTrackingForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -2460,9 +2516,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-ReportTrackingForm "1" ..> "1" SecurityFilterChain
+ReportTrackingForm ..> ProgressReportApiController : HTTPS/JSON
+ProgressReportApiController ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" ProgressReportApiController
 ProgressReportApiController "1" --> "1" ReportTrackingManager
 ReportTrackingManager "1" --> "1" ResearchTopicDB
 ReportTrackingManager ..> IFileSecurityAndStorageSystem
@@ -2500,7 +2556,7 @@ participant ":ResearchTopic" as Topic
 participant ":IAuditLogSystem" as IAudit
 participant ":INotificationSystem" as INotif
 
-alt [Approve topic]
+alt Approve topic
   C -> Form : approveTopic(topicId)
   activate Form
   Form -> Mgr : approveTopic(councilMemberId, topicId)
@@ -2515,11 +2571,11 @@ alt [Approve topic]
   deactivate IAudit
   Mgr -> INotif : sendUserNotification(supervisorAccount, topicApprovedNotif)
   activate INotif
-  INotif --> Mgr : outboxSaved
+  INotif --> Mgr : void
   deactivate INotif
   Mgr --> Form : approvedTopic
   deactivate Mgr
-else [Reject topic]
+else Reject topic
   C -> Form : rejectTopic(topicId, reason)
   Form -> Mgr : rejectTopic(councilMemberId, topicId, reason)
   activate Mgr
@@ -2533,7 +2589,7 @@ else [Reject topic]
   deactivate IAudit
   Mgr -> INotif : sendUserNotification(supervisorAccount, topicRejectedNotif)
   activate INotif
-  INotif --> Mgr : outboxSaved
+  INotif --> Mgr : void
   deactivate INotif
   Mgr --> Form : rejectedTopic
   deactivate Mgr
@@ -2621,14 +2677,14 @@ deactivate TokenStore
 SecFilter -> Mgr : approveTopic(memberId, topicId)
 activate Mgr
 Mgr -> Mgr : verifyNoSelfApprovalConflict(memberId, topic)
-alt [Self-approval conflict]
+alt Self-approval conflict
   Mgr -> IAudit : recordImmutableLog(conflictDeniedEvent)
   activate IAudit
   note right of IAudit : REQUIRES_NEW
   IAudit --> Mgr : auditLog
   deactivate IAudit
   Mgr --> SecFilter : error403Forbidden
-else [Authorized]
+else Authorized
   Mgr --> SecFilter : approvedTopic
   deactivate Mgr
 end
@@ -2654,7 +2710,7 @@ class TopicApprovalForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -2676,9 +2732,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-TopicApprovalForm "1" --> "1" SecurityFilterChain
+TopicApprovalForm "1" --> "1" CouncilEvaluationManager
+CouncilEvaluationManager ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" CouncilEvaluationManager
 CouncilEvaluationManager ..> IAuditLogSystem
 @enduml
 ```
@@ -2708,7 +2764,7 @@ Mgr -> TopicDB : findTopicById(topicId)
 activate TopicDB
 TopicDB --> Mgr : topic
 deactivate TopicDB
-alt [topic.status == PENDING_APPROVAL]
+alt topic.status == PENDING_APPROVAL
   Mgr -> TopicDB : saveTopic(approvedAndLockedTopic)
   activate TopicDB
   TopicDB --> Mgr : savedTopic
@@ -2719,10 +2775,10 @@ alt [topic.status == PENDING_APPROVAL]
   deactivate IAudit
   Mgr -> INotif : sendUserNotification(supervisorAccount, topicApprovedNotif)
   activate INotif
-  INotif --> Mgr : outboxSaved
+  INotif --> Mgr : void
   deactivate INotif
   Mgr --> Form : savedTopic
-else [Already processed]
+else Already processed
   Mgr --> Form : throw IllegalStateConflictException
 end
 deactivate Mgr
@@ -2835,7 +2891,7 @@ class CouncilEvaluationManager {
   +rejectTopic(councilMemberId : String, topicId : String, reason : String) : ResearchTopic
 }
 
-TopicApprovalForm "1" ..> "1" EvaluationApiController : HTTPS/JSON (Fetch API)
+TopicApprovalForm ..> EvaluationApiController : HTTPS/JSON (Fetch API)
 EvaluationApiController "1" --> "1" CouncilEvaluationManager
 @enduml
 ```
@@ -2843,9 +2899,9 @@ EvaluationApiController "1" --> "1" CouncilEvaluationManager
 ### 2.10.5. Bước 5 — Thiết kế cuối cùng tích hợp tất cả (`Final Integrated Design` — UC 2.10)
 
 **Tinh chỉnh mô tả luồng sự kiện mức thiết kế:**
-1. Thành viên Hội đồng gửi `POST /api/council/topics/{topicId}/approve` hoặc `/reject` (Cookie + CSRF) qua `SecurityFilterChain` → `EvaluationApiController` → `CouncilEvaluationManager`.
-2. Máy chủ xác thực `@PreAuthorize("hasRole('COUNCIL_MEMBER')")`, chặn tự phê duyệt đề tài của chính mình (`403` + Audit `REQUIRES_NEW`), kiểm tra đề tài còn ở `PENDING_APPROVAL` (nếu đã duyệt bởi thành viên khác trả `409 Conflict`).
-3. Trong `@Transactional`:
+1. Thành viên Hội đồng gửi `POST /api/council/topics/{topicId}/approve` hoặc `/reject` (Cookie + CSRF) qua mẫu `Protected HTTP Request` → `EvaluationApiController` → `CouncilEvaluationManager`.
+2. Trong `@Transactional`, máy chủ **khóa bi quan bản ghi đề tài `ResearchTopicDB.findTopicByIdForUpdate(topicId)`** (đảm bảo duy nhất một quyết định cuối cùng khi nhiều thành viên Hội đồng cùng thao tác), kiểm tra `@PreAuthorize("hasRole('COUNCIL_MEMBER')")`, chặn tự phê duyệt đề tài của chính mình (`403` + Audit `REQUIRES_NEW`) và kiểm tra lại `topic.status == PENDING_APPROVAL` dưới khóa (nếu đã có kết quả trả `409 Conflict`).
+3. Thực thi nghiệp vụ trong cùng giao dịch:
    - **Phê duyệt:** đặt `status = APPROVED`, `isCoreLocked = true` qua `ResearchTopicDB.saveTopic`, ghi `IAuditLogSystem` và gửi `INotificationSystem.sendUserNotification` tới GVHD → trả `HTTP 200 OK`.
    - **Từ chối:** kiểm tra `reason` bắt buộc (trống trả `422`), đặt `status = REJECTED`, lưu lý do, ghi Audit & thông báo GVHD → trả `HTTP 200 OK`.
 
@@ -2867,7 +2923,7 @@ participant ":INotificationSystem" as INotif
 
 C -> Form : submitTopicDecision(topicId, decision, reason)
 activate Form
-alt [Approve]
+alt Approve
   Form -> SecFilter : POST /api/council/topics/{topicId}/approve (Cookie + CSRF)
   activate SecFilter
   SecFilter -> TokenStore : validate(opaqueToken)
@@ -2879,11 +2935,12 @@ alt [Approve]
   Api -> Mgr : approveTopic(memberId, topicId)
   activate Mgr
   note right of Mgr : @PreAuthorize("hasRole('COUNCIL_MEMBER')")\n@Transactional (REQUIRED)
-  Mgr -> TopicDB : findTopicById(topicId)
+  Mgr -> TopicDB : findTopicByIdForUpdate(topicId)
   activate TopicDB
-  TopicDB --> Mgr : topic
+  note right of TopicDB : Pessimistic lock ensures single final council decision
+  TopicDB --> Mgr : lockedTopic
   deactivate TopicDB
-  alt [topic.supervisorId == memberId]
+  alt lockedTopic.supervisorId == memberId
     Mgr -> IAudit : recordImmutableLog(conflictDeniedEvent)
     activate IAudit
     note right of IAudit : REQUIRES_NEW
@@ -2891,10 +2948,10 @@ alt [Approve]
     deactivate IAudit
     Mgr --> Api : throw AccessDeniedException
     Api --> SecFilter : HTTP 403 Forbidden
-  else [topic.status != PENDING_APPROVAL]
+  else lockedTopic.status != PENDING_APPROVAL
     Mgr --> Api : throw IllegalStateConflictException
     Api --> SecFilter : HTTP 409 Conflict
-  else [Valid approval]
+  else Valid approval
     Mgr -> TopicDB : saveTopic(approvedAndCoreLockedTopic)
     activate TopicDB
     TopicDB --> Mgr : savedTopic
@@ -2905,7 +2962,7 @@ alt [Approve]
     deactivate IAudit
     Mgr -> INotif : sendUserNotification(supervisorAccount, topicApprovedNotif)
     activate INotif
-    INotif --> Mgr : outboxSaved
+    INotif --> Mgr : void
     deactivate INotif
     Mgr --> Api : savedTopic
     deactivate Mgr
@@ -2914,7 +2971,7 @@ alt [Approve]
   end
   SecFilter --> Form : response
   deactivate SecFilter
-else [Reject with mandatory reason]
+else Reject with mandatory reason
   Form -> SecFilter : POST /api/council/topics/{topicId}/reject (RejectReasonDTO + Cookie + CSRF)
   activate SecFilter
   SecFilter -> TokenStore : validate(opaqueToken)
@@ -2925,26 +2982,44 @@ else [Reject with mandatory reason]
   activate Api
   Api -> Mgr : rejectTopic(memberId, topicId, req.reason)
   activate Mgr
-  alt [Reason is blank]
+  alt Reason is blank
     Mgr --> Api : throw ValidationException
     Api --> SecFilter : HTTP 422 Unprocessable Entity
-  else [Valid rejection]
-    Mgr -> TopicDB : saveTopic(rejectedTopic)
+  else Non-blank reason
+    note right of Mgr : @Transactional (REQUIRED)
+    Mgr -> TopicDB : findTopicByIdForUpdate(topicId)
     activate TopicDB
-    TopicDB --> Mgr : savedTopic
+    TopicDB --> Mgr : lockedTopic
     deactivate TopicDB
-    Mgr -> IAudit : recordImmutableLog(rejectTopicEvent)
-    activate IAudit
-    IAudit --> Mgr : auditLog
-    deactivate IAudit
-    Mgr -> INotif : sendUserNotification(supervisorAccount, topicRejectedNotif)
-    activate INotif
-    INotif --> Mgr : outboxSaved
-    deactivate INotif
-    Mgr --> Api : savedTopic
-    deactivate Mgr
-    Api --> SecFilter : HTTP 200 OK (TopicDetailDTO)
-    deactivate Api
+    alt lockedTopic.supervisorId == memberId
+      Mgr -> IAudit : recordImmutableLog(conflictDeniedEvent)
+      activate IAudit
+      note right of IAudit : REQUIRES_NEW
+      IAudit --> Mgr : auditLog
+      deactivate IAudit
+      Mgr --> Api : throw AccessDeniedException
+      Api --> SecFilter : HTTP 403 Forbidden
+    else lockedTopic.status != PENDING_APPROVAL
+      Mgr --> Api : throw IllegalStateConflictException
+      Api --> SecFilter : HTTP 409 Conflict
+    else Valid rejection
+      Mgr -> TopicDB : saveTopic(rejectedTopic)
+      activate TopicDB
+      TopicDB --> Mgr : savedTopic
+      deactivate TopicDB
+      Mgr -> IAudit : recordImmutableLog(rejectTopicEvent)
+      activate IAudit
+      IAudit --> Mgr : auditLog
+      deactivate IAudit
+      Mgr -> INotif : sendUserNotification(supervisorAccount, topicRejectedNotif)
+      activate INotif
+      INotif --> Mgr : void
+      deactivate INotif
+      Mgr --> Api : savedTopic
+      deactivate Mgr
+      Api --> SecFilter : HTTP 200 OK (TopicDetailDTO)
+      deactivate Api
+    end
   end
   SecFilter --> Form : response
   deactivate SecFilter
@@ -2963,14 +3038,14 @@ skinparam shadowing false
 class TopicApprovalForm {
   (from Presentation)
   --
-  +approveTopic(topicId : String) : void
-  +rejectTopic(topicId : String, reason : String) : void
+  +submitTopicDecision(topicId : String, decision : ApprovalActionEnum, reason : String) : void
+  +displayDecisionOutcome() : void
 }
 
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -2999,7 +3074,7 @@ class ResearchTopicDB {
   (from Business Services::Persistence)
   --
   +findTopicsByStatus(status : TopicStatusEnum) : List<ResearchTopic>
-  +findTopicById(topicId : String) : ResearchTopic
+  +findTopicByIdForUpdate(topicId : String) : ResearchTopic
   +saveTopic(topic : ResearchTopic) : ResearchTopic
 }
 
@@ -3024,9 +3099,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-TopicApprovalForm "1" ..> "1" SecurityFilterChain
+TopicApprovalForm ..> EvaluationApiController : HTTPS/JSON
+EvaluationApiController ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" EvaluationApiController
 EvaluationApiController "1" --> "1" CouncilEvaluationManager
 CouncilEvaluationManager "1" --> "1" ResearchTopicDB
 CouncilEvaluationManager ..> INotificationSystem

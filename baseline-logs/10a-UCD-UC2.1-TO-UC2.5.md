@@ -41,7 +41,7 @@ Mgr -> Acc : verifyCredentials(password)
 activate Acc
 Acc --> Mgr : authValid
 deactivate Acc
-alt [Valid & ACTIVE]
+alt Valid & ACTIVE
   Mgr -> Acc : getActiveRoles()
   activate Acc
   Acc --> Mgr : roles
@@ -51,7 +51,7 @@ alt [Valid & ACTIVE]
   IAudit --> Mgr : auditLog
   deactivate IAudit
   Mgr --> Form : authResult
-else [Invalid credentials or LOCKED]
+else Invalid credentials or LOCKED
   Mgr -> IAudit : recordImmutableLog(loginFailedEvent)
   activate IAudit
   IAudit --> Mgr : auditLog
@@ -81,7 +81,7 @@ class SignInForm {
 class AuthenticationManager {
   (from Application::User Activities)
   --
-  +login(username : String, password : String, ipAddress : String) : AuthResultDTO
+  +login(username : String, password : String, ipAddress : String) : LoginOutcome
 }
 
 class Account {
@@ -144,20 +144,20 @@ activate Form
 Form -> Mgr : login(username, password, ipAddress)
 activate Mgr
 Mgr -> Mgr : checkTemporaryLock(username, ipAddress)
-alt [Temporarily locked]
+alt Temporarily locked
   Mgr -> IAudit : recordImmutableLog(lockedAttemptEvent)
   activate IAudit
   IAudit --> Mgr : auditLog
   deactivate IAudit
   Mgr --> Form : genericAuthError
-else [Not locked]
+else Not locked
   Mgr -> AuthProv : authenticate(usernamePasswordToken)
   activate AuthProv
   note right of AuthProv
     UserDetailsService + BCryptPasswordEncoder
     verify passwordHash & account status
   end note
-  alt [Authenticated & ACTIVE]
+  alt Authenticated & ACTIVE
     AuthProv --> Mgr : authentication(accountId, roles)
     deactivate AuthProv
     Mgr -> TokenStore : createToken(accountId, roles)
@@ -169,7 +169,7 @@ else [Not locked]
     IAudit --> Mgr : auditLog
     deactivate IAudit
     Mgr --> Form : authSuccess(opaqueToken, roles)
-  else [Account exists, invalid password]
+  else Account exists, invalid password
     AuthProv --> Mgr : badCredentials(account)
     Mgr -> Mgr : recordFailedAttemptIn5MinWindow(account, ipAddress)
     Mgr -> IAudit : recordImmutableLog(failedEvent)
@@ -178,7 +178,7 @@ else [Not locked]
     IAudit --> Mgr : auditLog
     deactivate IAudit
     Mgr --> Form : genericAuthError
-  else [Account not found]
+  else Account not found
     AuthProv --> Mgr : userNotFound()
     Mgr -> IAudit : recordImmutableLog(unauthenticatedEvent)
     activate IAudit
@@ -210,7 +210,7 @@ class SignInForm {
 class AuthenticationManager {
   (from Application::User Activities)
   --
-  +login(username : String, password : String, ipAddress : String) : AuthResultDTO
+  +login(username : String, password : String, ipAddress : String) : LoginOutcome
   +logout(token : String) : void
   -checkTemporaryLock(username : String, ipAddress : String) : boolean
 }
@@ -268,19 +268,19 @@ Mgr -> UserDB : findByUsername(username)
 activate UserDB
 UserDB --> Mgr : accountOrNull
 deactivate UserDB
-Mgr -> Mgr : checkTemporaryLock(accountOrNull, ipAddress)
+Mgr -> Mgr : checkTemporaryLock(username, ipAddress)
 Mgr -> AuthProv : authenticate(usernamePasswordToken)
 activate AuthProv
 AuthProv -> UserDB : findByUsername(username)
 activate UserDB
 UserDB --> AuthProv : accountWithRoles
 deactivate UserDB
-alt [Password valid & ACTIVE]
+alt Password valid & ACTIVE
   AuthProv --> Mgr : authentication(accountId, roles)
   deactivate AuthProv
   Mgr -> UserDB : saveLoginAttemptState(resetAccount)
   activate UserDB
-  UserDB --> Mgr : saved
+  UserDB --> Mgr : void
   deactivate UserDB
   Mgr -> TokenStore : createToken(accountId, roles)
   activate TokenStore
@@ -291,19 +291,19 @@ alt [Password valid & ACTIVE]
   IAudit --> Mgr : auditLog
   deactivate IAudit
   Mgr --> Form : authSuccess(opaqueToken, roles)
-else [Account exists, invalid password]
+else Account exists, invalid password
   AuthProv --> Mgr : badCredentials
   Mgr -> UserDB : saveLoginAttemptState(incrementedAccount)
   activate UserDB
   note right of UserDB : Propagation.REQUIRES_NEW\nLock 30m if 5 fails in 5m
-  UserDB --> Mgr : saved
+  UserDB --> Mgr : void
   deactivate UserDB
   Mgr -> IAudit : recordImmutableLog(failedEvent)
   activate IAudit
   IAudit --> Mgr : auditLog
   deactivate IAudit
   Mgr --> Form : genericAuthError
-else [Account not found]
+else Account not found
   AuthProv --> Mgr : userNotFound
   Mgr -> IAudit : recordImmutableLog(unauthenticatedEvent)
   activate IAudit
@@ -332,7 +332,7 @@ class SignInForm {
 class AuthenticationManager {
   (from Application::User Activities)
   --
-  +login(username : String, password : String, ipAddress : String) : AuthResultDTO
+  +login(username : String, password : String, ipAddress : String) : LoginOutcome
   -checkTemporaryLock(username : String, ipAddress : String) : boolean
 }
 
@@ -403,10 +403,10 @@ Form -> Api : POST /api/auth/login (LoginRequestDTO, HTTPS/JSON)
 activate Api
 Api -> Mgr : login(req.username, req.password, clientIp)
 activate Mgr
-alt [Success]
+alt Success
   Mgr --> Api : authResult(opaqueToken, userSummary, roles)
   Api --> Form : HTTP 200 OK + Set-Cookie(HttpOnly, Secure, SameSite) + AuthResultDTO
-else [Failure]
+else Failure
   Mgr --> Api : AuthenticationException
   deactivate Mgr
   Api --> Form : HTTP 401 Unauthorized (ErrorDTO: genericAuthError)
@@ -440,11 +440,11 @@ class AuthApiController {
 class AuthenticationManager {
   (from Application::User Activities)
   --
-  +login(username : String, password : String, ipAddress : String) : AuthResultDTO
+  +login(username : String, password : String, ipAddress : String) : LoginOutcome
   +logout(token : String) : void
 }
 
-SignInForm "1" ..> "1" AuthApiController : HTTPS/JSON (Fetch API)
+SignInForm ..> AuthApiController : HTTPS/JSON (Fetch API)
 AuthApiController "1" --> "1" AuthenticationManager
 @enduml
 ```
@@ -452,11 +452,11 @@ AuthApiController "1" --> "1" AuthenticationManager
 ### 2.1.5. Bước 5 — Thiết kế cuối cùng tích hợp tất cả (`Final Integrated Design` — UC 2.1)
 
 **Tinh chỉnh mô tả luồng sự kiện mức thiết kế:**
-1. **Luồng chính:** Người dùng nhập `username`, `password` trên `SignInForm` → `Fetch API` gửi `POST /api/auth/login` (HTTPS/JSON) tới `AuthApiController` → `AuthenticationManager.login(username, password, ipAddress)` đọc `Account` từ `UserDB.findByUsername(username)` kiểm tra khóa tạm thời (`lockedUntil > now` hoặc chặn IP) → ủy quyền `AuthenticationProvider.authenticate(...)` (`UserDetailsService` + `BCryptPasswordEncoder`) đối chiếu `passwordHash` và trạng thái `ACTIVE` → đặt lại bộ đếm sai (`UserDB.saveLoginAttemptState`) → gọi `SessionTokenStore.createToken(accountId, roles)` (lưu bảng phiên MySQL, 30p sliding idle timeout) → gọi `IAuditLogSystem.recordImmutableLog(loginSuccessEvent)` → `AuthApiController` trả `HTTP 200 OK` kèm `Set-Cookie` (`HttpOnly; Secure; SameSite`) và `AuthResultDTO` → trình duyệt chuyển hướng theo vai trò và mở kênh SSE `EventSource`.
+1. **Luồng chính:** Người dùng nhập `username`, `password` trên `SignInForm` → `Fetch API` gửi `POST /api/auth/login` (HTTPS/JSON kèm kiểm tra Origin/SameSite chống login-CSRF) tới `AuthApiController` → `AuthenticationManager.login(username, password, ipAddress)` kiểm tra chặn tạm thời qua `checkTemporaryLock(username, ipAddress)` (kết hợp `LoginAttemptTracker.isBlocked(username, ipAddress)` và trạng thái `lockedUntil` trong `UserDB`) → ủy quyền `AuthenticationProvider.authenticate(...)` (`UserDetailsService` + `BCryptPasswordEncoder`) xác thực mật khẩu, trạng thái `ACTIVE` và có ít nhất một vai trò hiệu lực trong `AccountRole` → đặt lại bộ đếm sai (`UserDB.saveLoginAttemptState` và `LoginAttemptTracker.resetOnSuccess`) → tạo phiên phía máy chủ qua `SessionTokenStore.createToken(accountId, roles)` (bảng phiên MySQL, 30p sliding idle timeout) → ghi `IAuditLogSystem.recordImmutableLog(loginSuccessEvent)` → trả `LoginOutcome` (nội bộ chứa `opaqueToken`, `accountId`, `roles`). `AuthApiController` **chỉ đặt `opaqueToken` vào header `Set-Cookie` (`Secure; HttpOnly; SameSite=Lax`)** và ánh xạ phần công khai sang `AuthResultDTO` (không chứa token/passwordHash) trả `HTTP 200 OK` → trình duyệt chuyển hướng theo vai trò và mở kênh `EventSource` SSE.
 2. **Luồng ngoại lệ:**
-   - **Tài khoản tồn tại, sai mật khẩu:** cập nhật nguyên tử `failedWindowStart`/`failedLoginAttempts` (đủ 5 lần trong 5 phút đặt `lockedUntil = now + 30m`) qua `UserDB.saveLoginAttemptState` (`REQUIRES_NEW`) và ghi `IAuditLogSystem.recordImmutableLog` (`REQUIRES_NEW`; nếu chạm ngưỡng khóa thì hệ thống con Audit kích hoạt cảnh báo Admin ≤ 1 phút); trả `HTTP 401` lỗi chung.
-   - **Tài khoản không tồn tại:** không cập nhật `UserDB`, ghi bộ đếm theo IP/username và `IAuditLogSystem.recordImmutableLog(actorType = UNAUTHENTICATED)` (`REQUIRES_NEW`); trả `HTTP 401` lỗi chung.
-   - **Tài khoản đang bị khóa (`LOCKED` / tạm khóa 30p):** ghi `AuditEvent` (`REQUIRES_NEW`) và trả `HTTP 401` lỗi chung (không lộ trạng thái nội bộ).
+   - **Tài khoản tồn tại, sai mật khẩu:** cập nhật nguyên tử `failedWindowStart`/`failedLoginAttempts` (đủ 5 lần trong 5 phút đặt `lockedUntil = now + 30m`) qua `UserDB.saveLoginAttemptState` (`REQUIRES_NEW`), tăng bộ đếm IP/username qua `LoginAttemptTracker.recordIpUsernameFailure` và ghi `IAuditLogSystem.recordImmutableLog` (`REQUIRES_NEW`, kích hoạt cảnh báo Admin ≤ 1 phút nếu chạm ngưỡng khóa); trả `HTTP 401` lỗi chung.
+   - **Tài khoản không tồn tại:** **không cập nhật `Account` null**; chỉ tăng bộ đếm nguyên tử theo IP/username qua `LoginAttemptTracker.recordIpUsernameFailure(username, ipAddress)` (chặn tạm thời nếu vượt ngưỡng) và ghi `IAuditLogSystem.recordImmutableLog(actorType = UNAUTHENTICATED)` (`REQUIRES_NEW`); trả `HTTP 401` lỗi chung.
+   - **Tài khoản đang bị khóa (`LOCKED` / tạm khóa 30p / không có vai trò hiệu lực):** ghi `AuditEvent` (`REQUIRES_NEW`) và trả `HTTP 401` lỗi chung để tránh lộ sự tồn tại hoặc trạng thái nội bộ của tài khoản.
 
 ```plantuml
 @startuml
@@ -468,6 +468,7 @@ actor "User" as U
 participant ":SignInForm" as Form
 participant ":AuthApiController" as Api
 participant ":AuthenticationManager" as Mgr
+participant ":LoginAttemptTracker" as Tracker
 participant ":AuthenticationProvider" as AuthProv
 participant ":UserDB" as UserDB
 participant ":SessionTokenStore" as TokenStore
@@ -476,17 +477,21 @@ participant ":IAuditLogSystem" as IAudit
 U -> Form : enterCredentials(username, password)
 activate Form
 U -> Form : submitSignIn()
-Form -> Api : POST /api/auth/login (LoginRequestDTO, HTTPS/JSON)
+Form -> Api : POST /api/auth/login (LoginRequestDTO, HTTPS/JSON + Origin/CSRF)
 activate Api
 Api -> Mgr : login(username, password, ipAddress)
 activate Mgr
+Mgr -> Tracker : isBlocked(username, ipAddress)
+activate Tracker
+Tracker --> Mgr : ipBlocked
+deactivate Tracker
 Mgr -> UserDB : findByUsername(username)
 activate UserDB
 UserDB --> Mgr : accountOrNull
 deactivate UserDB
-Mgr -> Mgr : checkTemporaryLock(accountOrNull, ipAddress)
+Mgr -> Mgr : checkTemporaryLock(username, ipAddress)
 
-alt [Temporarily locked or permanently LOCKED]
+alt Temporarily locked (IP/account) or permanently LOCKED
   Mgr -> IAudit : recordImmutableLog(lockedAttemptEvent)
   activate IAudit
   note right of IAudit : Propagation.REQUIRES_NEW
@@ -494,20 +499,25 @@ alt [Temporarily locked or permanently LOCKED]
   deactivate IAudit
   Mgr --> Api : throw AuthenticationException
   Api --> Form : HTTP 401 Unauthorized (genericAuthError)
-else [Eligible to authenticate]
+  Form --> U : displayGenericAuthError()
+else Eligible to authenticate
   Mgr -> AuthProv : authenticate(usernamePasswordToken)
   activate AuthProv
   AuthProv -> UserDB : findByUsername(username)
   activate UserDB
   UserDB --> AuthProv : accountWithRoles
   deactivate UserDB
-  alt [Password matches BCrypt & ACTIVE]
+  alt Password matches BCrypt & ACTIVE & has active roles
     AuthProv --> Mgr : authentication(accountId, roles)
     deactivate AuthProv
     Mgr -> UserDB : saveLoginAttemptState(resetAccount)
     activate UserDB
-    UserDB --> Mgr : saved
+    UserDB --> Mgr : void
     deactivate UserDB
+    Mgr -> Tracker : resetOnSuccess(username, ipAddress)
+    activate Tracker
+    Tracker --> Mgr : void
+    deactivate Tracker
     Mgr -> TokenStore : createToken(accountId, roles)
     activate TokenStore
     note right of TokenStore : MySQL session table\n30m sliding idle timeout
@@ -517,16 +527,21 @@ else [Eligible to authenticate]
     activate IAudit
     IAudit --> Mgr : auditLog
     deactivate IAudit
-    Mgr --> Api : authResult(opaqueToken, userSummary, roles)
+    Mgr --> Api : LoginOutcome(opaqueToken, userSummary, roles)
+    note right of Api : Set opaqueToken ONLY in Set-Cookie;\nmap public fields to AuthResultDTO
     Api --> Form : HTTP 200 OK + Set-Cookie(Secure, HttpOnly, SameSite) + AuthResultDTO
-    Form --> U : redirectByRole()
-  else [Account exists, invalid password]
+    Form --> U : redirectByRoleAndOpenSse()
+  else Account exists, invalid password
     AuthProv --> Mgr : badCredentials
     Mgr -> UserDB : saveLoginAttemptState(updatedFailCountAccount)
     activate UserDB
     note right of UserDB : REQUIRES_NEW: 5 fails / 5m -> lock 30m
-    UserDB --> Mgr : saved
+    UserDB --> Mgr : void
     deactivate UserDB
+    Mgr -> Tracker : recordIpUsernameFailure(username, ipAddress)
+    activate Tracker
+    Tracker --> Mgr : void
+    deactivate Tracker
     Mgr -> IAudit : recordImmutableLog(loginFailedEvent)
     activate IAudit
     note right of IAudit : REQUIRES_NEW
@@ -535,8 +550,13 @@ else [Eligible to authenticate]
     Mgr --> Api : throw AuthenticationException
     Api --> Form : HTTP 401 Unauthorized (genericAuthError)
     Form --> U : displayGenericAuthError()
-  else [Account not found]
+  else Account not found
     AuthProv --> Mgr : userNotFound
+    Mgr -> Tracker : recordIpUsernameFailure(username, ipAddress)
+    activate Tracker
+    note right of Tracker : Atomic IP/username failure counter\n(never update null Account)
+    Tracker --> Mgr : void
+    deactivate Tracker
     Mgr -> IAudit : recordImmutableLog(unauthenticatedEvent)
     activate IAudit
     note right of IAudit : actorType = UNAUTHENTICATED\nREQUIRES_NEW
@@ -564,23 +584,31 @@ class SignInForm {
   --
   +enterCredentials(username : String, password : String) : void
   +submitSignIn() : void
-  +redirectByRole() : void
+  +redirectByRoleAndOpenSse() : void
   +displayGenericAuthError() : void
 }
 
 class AuthApiController {
   (from Application::Web API)
   --
-  +postLogin(request : LoginRequestDTO, httpReq : HttpServletRequest) : ResponseEntity<AuthResultDTO>
+  +postLogin(req : LoginRequestDTO, httpReq : HttpServletRequest) : ResponseEntity<AuthResultDTO>
   +postLogout(httpReq : HttpServletRequest) : ResponseEntity<Void>
 }
 
 class AuthenticationManager {
   (from Application::User Activities)
   --
-  +login(username : String, password : String, ipAddress : String) : AuthResultDTO
+  +login(username : String, password : String, ipAddress : String) : LoginOutcome
   +logout(token : String) : void
-  -checkTemporaryLock(account : Account, ipAddress : String) : boolean
+  -checkTemporaryLock(username : String, ipAddress : String) : boolean
+}
+
+class LoginAttemptTracker {
+  (from Middleware::Security Framework)
+  --
+  +isBlocked(username : String, ip : String) : boolean
+  +recordIpUsernameFailure(username : String, ip : String) : void
+  +resetOnSuccess(username : String, ip : String) : void
 }
 
 class AuthenticationProvider {
@@ -595,7 +623,7 @@ class SessionTokenStore {
   +createToken(accountId : String, roles : List<Role>) : String
   +validate(token : String) : SessionContext
   +revoke(token : String) : void
-  +revokeByAccountId(accountId : String) : void
+  +revokeDbSessionsInTx(accountId : String) : void
 }
 
 class UserDB {
@@ -634,8 +662,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-SignInForm "1" ..> "1" AuthApiController : HTTPS/JSON
+SignInForm ..> AuthApiController : HTTPS/JSON
 AuthApiController "1" --> "1" AuthenticationManager
+AuthenticationManager "1" --> "1" LoginAttemptTracker
 AuthenticationManager "1" --> "1" AuthenticationProvider
 AuthenticationManager "1" --> "1" SessionTokenStore
 AuthenticationManager "1" --> "1" UserDB
@@ -646,7 +675,6 @@ Account "1" -- "0..*" AccountRole
 Role "1" -- "0..*" AccountRole
 @enduml
 ```
-
 ---
 
 ## 2.2. Tra cứu đề tài (UC 2.2)
@@ -689,7 +717,7 @@ Mgr --> Form : topicSummaryPage
 deactivate Mgr
 Form --> U : displayTopicList()
 
-opt [User views topic detail]
+opt User views topic detail
   U -> Form : viewTopicDetail(topicId)
   Form -> Mgr : getTopicDetail(topicId)
   activate Mgr
@@ -706,7 +734,7 @@ opt [User views topic detail]
   Form --> U : displayTopicDetail()
 end
 
-opt [User downloads topic attachment]
+opt User downloads topic attachment
   U -> Form : requestDownloadAttachment(topicId, fileId)
   Form -> Mgr : downloadTopicAttachment(topicId, fileId)
   activate Mgr
@@ -739,7 +767,7 @@ class TopicSearchForm {
 class TopicCatalogManager {
   (from Application::User Activities)
   --
-  +searchTopics(criteria : TopicSearchCriteriaDTO, page : PageRequest) : Page<TopicSummaryDTO>
+  +searchTopics(criteria : TopicSearchCriteria, page : PageRequest) : Page<TopicSummaryDTO>
   +getTopicDetail(topicId : String) : TopicDetailDTO
   +downloadTopicAttachment(topicId : String, fileId : String) : FileData
 }
@@ -794,25 +822,25 @@ Form -> SecFilter : processRequest(cookieToken)
 activate SecFilter
 SecFilter -> TokenStore : validate(opaqueToken)
 activate TokenStore
-alt [Invalid or expired session]
+alt Invalid or expired session
   TokenStore --> SecFilter : invalidSession
   SecFilter --> Form : error401Unauthorized
-else [Valid session]
+else Valid session
   TokenStore --> SecFilter : sessionContext
   deactivate TokenStore
   SecFilter -> Mgr : downloadTopicAttachment(topicId, fileId)
   activate Mgr
   Mgr -> IFile : retrieveAttachment(fileId)
   activate IFile
-  alt [Authorized & CLEAN & physical file exists]
+  alt Authorized & CLEAN & physical file exists
     IFile --> Mgr : fileData
     Mgr --> SecFilter : fileData
     SecFilter --> Form : streamFile(fileData)
-  else [Access denied]
+  else Access denied
     IFile --> Mgr : throw AccessDeniedException
     Mgr --> SecFilter : error403Forbidden
     SecFilter --> Form : error403Forbidden
-  else [Not found or scanStatus != CLEAN or unavailable]
+  else Not found or scanStatus != CLEAN or unavailable
     IFile --> Mgr : throw AttachmentUnavailableException
     deactivate IFile
     Mgr --> SecFilter : error404NotFound
@@ -841,7 +869,7 @@ class TopicSearchForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -862,9 +890,9 @@ interface IFileSecurityAndStorageSystem <<Interface>> {
   +retrieveAttachment(fileId : String) : FileData
 }
 
-TopicSearchForm "1" --> "1" SecurityFilterChain
+TopicSearchForm "1" --> "1" TopicCatalogManager
+TopicCatalogManager ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" TopicCatalogManager
 TopicCatalogManager ..> IFileSecurityAndStorageSystem
 @enduml
 ```
@@ -897,7 +925,7 @@ Mgr --> Form : topicSummaryPage
 deactivate Mgr
 Form --> U : displayTopicList()
 
-opt [View detail]
+opt View detail
   U -> Form : viewTopicDetail(topicId)
   Form -> Mgr : getTopicDetail(topicId)
   activate Mgr
@@ -933,14 +961,14 @@ class TopicSearchForm {
 class TopicCatalogManager {
   (from Application::User Activities)
   --
-  +searchTopics(criteria : TopicSearchCriteriaDTO, page : PageRequest) : Page<TopicSummaryDTO>
+  +searchTopics(criteria : TopicSearchCriteria, page : PageRequest) : Page<TopicSummaryDTO>
   +getTopicDetail(topicId : String) : TopicDetailDTO
 }
 
 class ResearchTopicDB {
   (from Business Services::Persistence)
   --
-  +searchTopics(criteria : TopicSearchCriteriaDTO, page : PageRequest) : Page<ResearchTopic>
+  +searchTopics(criteria : TopicSearchCriteria, page : PageRequest) : Page<ResearchTopic>
   +findTopicById(topicId : String) : ResearchTopic
 }
 
@@ -1016,7 +1044,7 @@ class TopicSearchForm {
 class TopicCatalogApiController {
   (from Application::Web API)
   --
-  +getTopics(criteria : TopicSearchCriteriaDTO, page : PageRequest) : ResponseEntity<Page<TopicSummaryDTO>>
+  +getTopics(criteria : TopicSearchCriteria, page : PageRequest) : ResponseEntity<Page<TopicSummaryDTO>>
   +getTopicDetail(topicId : String) : ResponseEntity<TopicDetailDTO>
   +getTopicAttachment(topicId : String, fileId : String) : ResponseEntity<Resource>
 }
@@ -1024,12 +1052,12 @@ class TopicCatalogApiController {
 class TopicCatalogManager {
   (from Application::User Activities)
   --
-  +searchTopics(criteria : TopicSearchCriteriaDTO, page : PageRequest) : Page<TopicSummaryDTO>
+  +searchTopics(criteria : TopicSearchCriteria, page : PageRequest) : Page<TopicSummaryDTO>
   +getTopicDetail(topicId : String) : TopicDetailDTO
   +downloadTopicAttachment(topicId : String, fileId : String) : FileData
 }
 
-TopicSearchForm "1" ..> "1" TopicCatalogApiController : HTTPS/JSON (Fetch API)
+TopicSearchForm ..> TopicCatalogApiController : HTTPS/JSON (Fetch API)
 TopicCatalogApiController "1" --> "1" TopicCatalogManager
 @enduml
 ```
@@ -1037,9 +1065,9 @@ TopicCatalogApiController "1" --> "1" TopicCatalogManager
 ### 2.2.5. Bước 5 — Thiết kế cuối cùng tích hợp tất cả (`Final Integrated Design` — UC 2.2)
 
 **Tinh chỉnh mô tả luồng sự kiện mức thiết kế:**
-1. **Tìm kiếm & lọc:** `TopicSearchForm` gửi `GET /api/topics` tới `TopicCatalogApiController` → `TopicCatalogManager.searchTopics` (`@Transactional(readOnly = true)`) chuẩn hóa bộ lọc và truy vấn `ResearchTopicDB.searchTopics` trả `Page<TopicSummaryDTO>` (nếu rỗng trả trang rỗng và thông báo *"Không tìm thấy đề tài phù hợp"*).
-2. **Xem chi tiết:** `GET /api/topics/{topicId}` truy vấn `ResearchTopicDB.findTopicById(topicId)` (không tìm thấy trả `404`) + `UserDB.findById(topic.supervisorId)` trả `TopicDetailDTO`.
-3. **Tải tài liệu đính kèm (`B4`):** `GET /api/topics/{topicId}/attachments/{fileId}` đi qua `SecurityFilterChain` (`SessionTokenStore.validate`) → `TopicCatalogManager.downloadTopicAttachment` → `IFileSecurityAndStorageSystem.retrieveAttachment(fileId)` (kiểm tra quyền đối tượng & `scanStatus == CLEAN`; từ chối trả `HTTP 403 Forbidden`, không tồn tại/chưa sạch/unavailable trả `HTTP 404 Not Found`).
+1. **Tìm kiếm & lọc công khai:** `TopicSearchForm` gửi `GET /api/topics` tới `TopicCatalogApiController` → ánh xạ `TopicSearchQueryDTO` sang `TopicSearchCriteria` (miền) → `TopicCatalogManager.searchTopics` (`@Transactional(readOnly = true)`) ép bộ lọc công khai chỉ lấy các đề tài đã được duyệt (`APPROVED`, `FULL_QUOTA`, `IN_PROGRESS`, `EVALUATED`; loại trừ `PENDING_APPROVAL`/`REJECTED`), gọi `ResearchTopicDB.searchTopics(criteria, pageRequest)` nhận `Page<ResearchTopic>` rồi ánh xạ sang `Page<TopicSummaryDTO>` (tuyệt đối không lộ điểm trước `resultPublishDate` hay dữ liệu nội bộ).
+2. **Xem chi tiết:** `GET /api/topics/{topicId}` nạp `ResearchTopic` qua `ResearchTopicDB.findTopicById(topicId)` (nếu không tồn tại hoặc không thuộc trạng thái công khai trả `404`) + thông tin GVHD công khai từ `UserDB.findById(topic.supervisorId)` (chỉ xuất tên/học hàm/bộ môn, không xuất `passwordHash`) → ánh xạ `TopicDetailDTO` (ẩn `finalDefenseScore` nếu `serverNow < resultPublishDate`).
+3. **Tải tài liệu đính kèm (`B4`):** `GET /api/topics/{topicId}/attachments/{fileId}` đi qua `SecurityFilterChain` (`SessionTokenStore.validate`, lỗi phiên trả `401`) → `TopicCatalogManager.downloadTopicAttachment(topicId, fileId)` nạp `ResearchTopic` và **kiểm tra `fileId` thực sự thuộc `topicId`** (tránh IDOR; không khớp trả `404`) rồi gọi `IFileSecurityAndStorageSystem.retrieveAttachment(fileId)` (kiểm tra quyền đối tượng & `scanStatus == CLEAN`; từ chối trả `403 Forbidden`, không tồn tại/chưa sạch/unavailable trả `404 Not Found`).
 
 ```plantuml
 @startuml
@@ -1059,26 +1087,26 @@ participant ":IFileSecurityAndStorageSystem" as IFile
 
 U -> Form : requestSearchTopic(keyword, filters, page)
 activate Form
-Form -> Api : GET /api/topics (HTTPS/JSON)
+Form -> Api : GET /api/topics (TopicSearchQueryDTO, HTTPS/JSON)
 activate Api
-Api -> Mgr : searchTopics(criteriaDTO, pageRequest)
+Api -> Mgr : searchTopics(topicSearchCriteria, pageRequest)
 activate Mgr
-note right of Mgr : @Transactional(readOnly = true)
-Mgr -> TopicDB : searchTopics(criteriaDTO, pageRequest)
+note right of Mgr : @Transactional(readOnly = true)\nPublic filter: approved/published statuses only
+Mgr -> TopicDB : searchTopics(topicSearchCriteria, pageRequest)
 activate TopicDB
-TopicDB --> Mgr : topicPage
+TopicDB --> Mgr : Page<ResearchTopic>
 deactivate TopicDB
 Mgr --> Api : Page<TopicSummaryDTO>
 deactivate Mgr
 Api --> Form : HTTP 200 OK (Page<TopicSummaryDTO>)
 deactivate Api
-alt [Has results]
+alt Has results
   Form --> U : displayPaginatedTopics()
-else [Empty]
+else Empty
   Form --> U : displayEmptyMessage()
 end
 
-opt [View topic detail]
+opt View topic detail
   U -> Form : viewTopicDetail(topicId)
   Form -> Api : GET /api/topics/{topicId}
   activate Api
@@ -1088,15 +1116,16 @@ opt [View topic detail]
   activate TopicDB
   TopicDB --> Mgr : topicOrNull
   deactivate TopicDB
-  alt [Topic found]
+  alt Topic found & publicly visible
     Mgr -> UserDB : findById(topic.supervisorId)
     activate UserDB
     UserDB --> Mgr : supervisorAccount
     deactivate UserDB
-    Mgr --> Api : topicDetailDTO
+    note right of Mgr : Mask finalDefenseScore if serverNow < resultPublishDate
+    Mgr --> Api : TopicDetailDTO
     Api --> Form : HTTP 200 OK (TopicDetailDTO)
     Form --> U : displayTopicDetail()
-  else [Topic not found]
+  else Not found or restricted status
     Mgr --> Api : throw ResourceNotFoundException
     deactivate Mgr
     Api --> Form : HTTP 404 Not Found
@@ -1105,44 +1134,55 @@ opt [View topic detail]
   end
 end
 
-opt [Download topic attachment]
+opt Download topic attachment
   U -> Form : requestDownloadAttachment(topicId, fileId)
   Form -> SecFilter : GET /api/topics/{topicId}/attachments/{fileId}
   activate SecFilter
   SecFilter -> TokenStore : validate(opaqueToken)
   activate TokenStore
-  alt [Valid session]
+  alt Valid session
     TokenStore --> SecFilter : sessionContext
     deactivate TokenStore
     SecFilter -> Api : getTopicAttachment(topicId, fileId)
     activate Api
     Api -> Mgr : downloadTopicAttachment(topicId, fileId)
     activate Mgr
-    Mgr -> IFile : retrieveAttachment(fileId)
-    activate IFile
-    alt [Authorized & CLEAN]
-      IFile --> Mgr : fileData
-      Mgr --> Api : fileData
-      Api --> SecFilter : HTTP 200 OK (application/octet-stream)
-      SecFilter --> Form : binaryStream
-      Form --> U : saveDownloadedFile()
-    else [Forbidden]
-      IFile --> Mgr : throw AccessDeniedException
-      Mgr --> Api : error403
-      Api --> SecFilter : HTTP 403 Forbidden
-      SecFilter --> Form : HTTP 403 Forbidden
-      Form --> U : displayForbiddenError()
-    else [Not found or unavailable]
-      IFile --> Mgr : throw AttachmentUnavailableException
-      deactivate IFile
-      Mgr --> Api : error404
-      deactivate Mgr
+    Mgr -> TopicDB : findTopicById(topicId)
+    activate TopicDB
+    TopicDB --> Mgr : topic
+    deactivate TopicDB
+    alt fileId does not belong to topicId
+      Mgr --> Api : throw ResourceNotFoundException
       Api --> SecFilter : HTTP 404 Not Found
-      deactivate Api
       SecFilter --> Form : HTTP 404 Not Found
       Form --> U : displayNotFoundError()
+    else fileId linked to topicId
+      Mgr -> IFile : retrieveAttachment(fileId)
+      activate IFile
+      alt Authorized & CLEAN
+        IFile --> Mgr : fileData
+        Mgr --> Api : fileData
+        Api --> SecFilter : HTTP 200 OK (application/octet-stream)
+        SecFilter --> Form : binaryStream
+        Form --> U : saveDownloadedFile()
+      else Forbidden
+        IFile --> Mgr : throw AccessDeniedException
+        Mgr --> Api : error403
+        Api --> SecFilter : HTTP 403 Forbidden
+        SecFilter --> Form : HTTP 403 Forbidden
+        Form --> U : displayForbiddenError()
+      else Not found or unavailable
+        IFile --> Mgr : throw AttachmentUnavailableException
+        deactivate IFile
+        Mgr --> Api : error404
+        deactivate Mgr
+        Api --> SecFilter : HTTP 404 Not Found
+        deactivate Api
+        SecFilter --> Form : HTTP 404 Not Found
+        Form --> U : displayNotFoundError()
+      end
     end
-  else [Invalid session]
+  else Invalid session
     TokenStore --> SecFilter : invalidSession
     SecFilter --> Form : HTTP 401 Unauthorized
     deactivate SecFilter
@@ -1165,12 +1205,14 @@ class TopicSearchForm {
   +requestSearchTopic(keyword : String, filters : Map, page : int) : void
   +viewTopicDetail(topicId : String) : void
   +requestDownloadAttachment(topicId : String, fileId : String) : void
+  +displayPaginatedTopics() : void
+  +displayTopicDetail() : void
 }
 
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -1182,7 +1224,7 @@ class SessionTokenStore {
 class TopicCatalogApiController {
   (from Application::Web API)
   --
-  +getTopics(criteria : TopicSearchCriteriaDTO, page : PageRequest) : ResponseEntity<Page<TopicSummaryDTO>>
+  +getTopics(criteria : TopicSearchQueryDTO, page : PageRequest) : ResponseEntity<Page<TopicSummaryDTO>>
   +getTopicDetail(topicId : String) : ResponseEntity<TopicDetailDTO>
   +getTopicAttachment(topicId : String, fileId : String) : ResponseEntity<Resource>
 }
@@ -1190,7 +1232,7 @@ class TopicCatalogApiController {
 class TopicCatalogManager {
   (from Application::User Activities)
   --
-  +searchTopics(criteria : TopicSearchCriteriaDTO, page : PageRequest) : Page<TopicSummaryDTO>
+  +searchTopics(criteria : TopicSearchCriteria, page : PageRequest) : Page<TopicSummaryDTO>
   +getTopicDetail(topicId : String) : TopicDetailDTO
   +downloadTopicAttachment(topicId : String, fileId : String) : FileData
 }
@@ -1198,7 +1240,7 @@ class TopicCatalogManager {
 class ResearchTopicDB {
   (from Business Services::Persistence)
   --
-  +searchTopics(criteria : TopicSearchCriteriaDTO, page : PageRequest) : Page<ResearchTopic>
+  +searchTopics(criteria : TopicSearchCriteria, page : PageRequest) : Page<ResearchTopic>
   +findTopicById(topicId : String) : ResearchTopic
 }
 
@@ -1216,6 +1258,7 @@ class ResearchTopic {
   -field : String
   -status : TopicStatusEnum
   -maxStudents : int
+  -guidanceDocFileId : String
 }
 
 class Account {
@@ -1230,10 +1273,9 @@ interface IFileSecurityAndStorageSystem <<Interface>> {
   +retrieveAttachment(fileId : String) : FileData
 }
 
-TopicSearchForm "1" ..> "1" TopicCatalogApiController : HTTPS/JSON
-TopicSearchForm "1" ..> "1" SecurityFilterChain
+TopicSearchForm ..> TopicCatalogApiController : HTTPS/JSON
+TopicCatalogApiController ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" TopicCatalogApiController
 TopicCatalogApiController "1" --> "1" TopicCatalogManager
 TopicCatalogManager "1" --> "1" ResearchTopicDB
 TopicCatalogManager "1" --> "1" UserDB
@@ -1242,7 +1284,6 @@ ResearchTopicDB "1" --> "0..*" ResearchTopic
 UserDB "1" --> "0..*" Account
 @enduml
 ```
-
 ---
 
 ## 2.3. Quản lý hồ sơ cá nhân (UC 2.3)
@@ -1292,7 +1333,7 @@ Form --> S : displayProfileForm()
 S -> Form : submitProfileUpdate(profileInput, cvFile)
 Form -> Mgr : updateStudentProfile(studentAccountId, profileInput, cvFile)
 activate Mgr
-opt [cvFile attached]
+opt cvFile attached
   Mgr -> IFile : uploadSecureAttachment(cvFile, CV)
   activate IFile
   IFile --> Mgr : attachmentMetadata
@@ -1395,21 +1436,21 @@ Form -> SecFilter : processAuthenticatedRequest(cookieToken, csrfToken)
 activate SecFilter
 SecFilter -> TokenStore : validate(opaqueToken)
 activate TokenStore
-alt [Session invalid / CSRF invalid]
+alt Session invalid / CSRF invalid
   TokenStore --> SecFilter : invalid
   SecFilter --> Form : error401Or403
-else [Valid session]
+else Valid session
   TokenStore --> SecFilter : sessionContext(accountId, STUDENT)
   deactivate TokenStore
   SecFilter -> Mgr : updateStudentProfile(sessionContext.accountId, profileInput, cvFile)
   activate Mgr
   note right of Mgr : @PreAuthorize("hasRole('STUDENT')")\nObject-level: own profile only
-  opt [cvFile attached]
+  opt cvFile attached
     Mgr -> IFile : uploadSecureAttachment(cvFile, CV)
     activate IFile
-    alt [Clean & valid <= 5MB]
+    alt Clean & valid <= 5MB
       IFile --> Mgr : attachmentMetadata
-    else [Malware / blocked ext / ClamAV error]
+    else Malware / blocked ext / ClamAV error
       IFile --> Mgr : throw SecurityFileException
       deactivate IFile
       Mgr --> SecFilter : error422Or400
@@ -1445,7 +1486,7 @@ class StudentProfileForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -1472,9 +1513,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-StudentProfileForm "1" --> "1" SecurityFilterChain
+StudentProfileForm "1" --> "1" StudentProfileManager
+StudentProfileManager ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" StudentProfileManager
 StudentProfileManager ..> IFileSecurityAndStorageSystem
 StudentProfileManager ..> IAuditLogSystem
 @enduml
@@ -1508,7 +1549,7 @@ deactivate UserDB
 Mgr -> IUni : syncStudentAcademicInfo(existingProfile.studentCode)
 activate IUni
 note right of IUni : External HTTP call OUTSIDE DB transaction
-alt [Valid academic data returned]
+alt Valid academic data returned
   IUni --> Mgr : academicData
   deactivate IUni
   Mgr -> UserDB : updateReadOnlyAcademicFields(academicData)
@@ -1517,7 +1558,7 @@ alt [Valid academic data returned]
   UserDB --> Mgr : syncedProfile
   deactivate UserDB
   Mgr --> Form : syncedProfile
-else [Timeout / 404 / Invalid payload]
+else Timeout / 404 / Invalid payload
   IUni --> Mgr : throw ExternalSyncException
   Mgr --> Form : keepExistingProfileWithWarning()
 end
@@ -1659,7 +1700,7 @@ class StudentProfileManager {
   +updateStudentProfile(studentAccountId : String, dto : StudentProfileUpdateDTO, cvFile : FileData) : StudentProfile
 }
 
-StudentProfileForm "1" ..> "1" StudentProfileApiController : HTTPS / multipart/form-data
+StudentProfileForm ..> StudentProfileApiController : HTTPS / multipart/form-data
 StudentProfileApiController "1" --> "1" StudentProfileManager
 @enduml
 ```
@@ -1667,8 +1708,8 @@ StudentProfileApiController "1" --> "1" StudentProfileManager
 ### 2.3.5. Bước 5 — Thiết kế cuối cùng tích hợp tất cả (`Final Integrated Design` — UC 2.3)
 
 **Tinh chỉnh mô tả luồng sự kiện mức thiết kế:**
-1. **Tải hồ sơ & đồng bộ học vụ (`B4`):** `StudentProfileForm` gọi `GET /api/students/me/profile` (hoặc `POST /api/students/me/profile/sync`) qua `SecurityFilterChain` → `StudentProfileApiController` → `StudentProfileManager` lấy hồ sơ hiện tại từ `UserDB`, gọi `IUniversityDBSystem.syncStudentAcademicInfo(studentCode)` **ngoài giao dịch DB**. Nếu phản hồi hợp lệ, cập nhật các trường học vụ chỉ đọc (`GPA, CPA, className, academicYear`) vào `UserDB` trong 1 local TX ngắn; nếu timeout/404, giữ nguyên dữ liệu cũ và trả cảnh báo nhẹ.
-2. **Cập nhật hồ sơ & tải CV (`R-03`):** `PUT /api/students/me/profile` (`multipart/form-data` + Cookie + CSRF) đi qua `SecurityFilterChain` → `StudentProfileManager` kiểm tra `@PreAuthorize("hasRole('STUDENT')")` → nếu có CV, gọi `IFileSecurityAndStorageSystem.uploadSecureAttachment(cvFile, CV)` (quét `ClamAV` đồng bộ, ≤ 5 MB, chặn đuôi thực thi; fail-closed nếu nhiễm độc/lỗi quét) → trong `@Transactional` cập nhật các trường tự khai báo qua `UserDB.saveStudentProfile` và ghi `IAuditLogSystem.recordImmutableLog` (`REQUIRED`) → trả `HTTP 200 OK (StudentProfileDTO)`.
+1. **Tách rõ đọc chỉ đọc (`GET`) và đồng bộ học vụ (`POST /sync`) (`B4`):** `GET /api/students/me/profile` chỉ đọc dữ liệu cục bộ từ `UserDB` (`@Transactional(readOnly = true)`, tuyệt đối không gây tác dụng phụ ghi DB ngầm). Khi sinh viên chủ động bấm đồng bộ, `StudentProfileForm` gửi `POST /api/students/me/profile/sync` (Cookie + CSRF) → `StudentProfileManager.syncAcademicInfo` gọi `IUniversityDBSystem.syncStudentAcademicInfo(studentCode)` **ngoài giao dịch DB**; chỉ khi phản hồi hợp lệ mới mở một local TX ngắn ghi các trường học vụ chỉ đọc (`GPA, CPA, className, academicYear`) qua `UserDB.updateReadOnlyAcademicFields`; nếu timeout/404, giữ nguyên hồ sơ cũ và trả cảnh báo nhẹ.
+2. **Cập nhật hồ sơ & tải CV (`R-03`):** `PUT /api/students/me/profile` (`multipart/form-data` + Cookie + CSRF) đi qua mẫu `Protected HTTP Request` → `@PreAuthorize("hasRole('STUDENT')")` → nếu có CV, gọi `IFileSecurityAndStorageSystem.uploadSecureAttachment(cvFile, CV)` **trước khi mở TX dài** (quét `ClamAV` đồng bộ, ≤ 5 MB, fail-closed; nếu lỗi quét/nhiễm độc dừng ngay, không cập nhật hồ sơ) → trong `@Transactional` lưu các trường tự khai báo qua `UserDB.saveStudentProfile` và ghi `IAuditLogSystem.recordImmutableLog` (`REQUIRED`). Nếu giao dịch DB rollback sau khi tệp vật lý đã ghi, đánh dấu/dọn tệp mồ côi theo cơ chế đối soát `FileSecurityAndStorageSystem`.
 
 ```plantuml
 @startuml
@@ -1705,7 +1746,7 @@ UserDB --> Mgr : currentProfile
 deactivate UserDB
 Mgr -> IUni : syncStudentAcademicInfo(currentProfile.studentCode)
 activate IUni
-alt [University API returns valid academic info]
+alt University API returns valid academic info
   IUni --> Mgr : academicData
   deactivate IUni
   Mgr -> UserDB : updateReadOnlyAcademicFields(academicData)
@@ -1715,7 +1756,7 @@ alt [University API returns valid academic info]
   deactivate UserDB
   Mgr --> Api : syncedProfile
   Api --> SecFilter : HTTP 200 OK (StudentProfileDTO)
-else [Timeout / 404 / Invalid]
+else Timeout / 404 / Invalid
   IUni --> Mgr : throw ExternalSyncException
   Mgr --> Api : currentProfileWithSyncWarning
   deactivate Mgr
@@ -1737,14 +1778,14 @@ SecFilter -> Api : putMyProfile(dto, cvMultipart)
 activate Api
 Api -> Mgr : updateStudentProfile(studentId, dto, fileData)
 activate Mgr
-opt [cvFile attached]
+opt cvFile attached
   Mgr -> IFile : uploadSecureAttachment(fileData, CV)
   activate IFile
   note right of IFile : Sync ClamAV scan <= 5MB (fail-closed)
   IFile --> Mgr : attachmentMetadata
   deactivate IFile
 end
-alt [Valid input & file clean]
+alt Valid input & file clean
   note right of Mgr : @Transactional (REQUIRED)
   Mgr -> UserDB : saveStudentProfile(updatedProfile)
   activate UserDB
@@ -1756,7 +1797,7 @@ alt [Valid input & file clean]
   deactivate IAudit
   Mgr --> Api : savedProfile
   Api --> SecFilter : HTTP 200 OK (StudentProfileDTO)
-else [Validation or Malware error]
+else Validation or Malware error
   Mgr --> Api : throw ValidationOrSecurityException
   deactivate Mgr
   Api --> SecFilter : HTTP 422 / 400 (ErrorDTO)
@@ -1785,7 +1826,7 @@ class StudentProfileForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -1861,9 +1902,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-StudentProfileForm "1" ..> "1" SecurityFilterChain
+StudentProfileForm ..> StudentProfileApiController : HTTPS/JSON
+StudentProfileApiController ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" StudentProfileApiController
 StudentProfileApiController "1" --> "1" StudentProfileManager
 StudentProfileManager "1" --> "1" UserDB
 StudentProfileManager ..> IUniversityDBSystem
@@ -1918,7 +1959,7 @@ Reg --> Mgr : registration
 deactivate Reg
 Mgr -> INotif : sendUserNotification(lecturerAccount, newRegNotif)
 activate INotif
-INotif --> Mgr : queuedInOutbox
+INotif --> Mgr : void
 deactivate INotif
 Mgr -> IAudit : recordImmutableLog(registerTopicEvent)
 activate IAudit
@@ -2009,20 +2050,20 @@ Form -> SecFilter : processRequest(cookieToken, csrfToken)
 activate SecFilter
 SecFilter -> TokenStore : validate(opaqueToken)
 activate TokenStore
-alt [Invalid session]
+alt Invalid session
   TokenStore --> SecFilter : invalid
   SecFilter --> Form : error401Unauthorized
-else [Valid session]
+else Valid session
   TokenStore --> SecFilter : sessionContext(studentId, roles)
   deactivate TokenStore
-  alt [Has role STUDENT]
+  alt Has role STUDENT
     SecFilter -> Mgr : submitRegistration(studentId, topicId, idempotencyKey)
     activate Mgr
     note right of Mgr : @PreAuthorize("hasRole('STUDENT')")
     Mgr --> SecFilter : registration
     deactivate Mgr
     SecFilter --> Form : success
-  else [Not STUDENT]
+  else Not STUDENT
     SecFilter -> IAudit : recordImmutableLog(forbiddenEvent)
     activate IAudit
     note right of IAudit : REQUIRES_NEW
@@ -2052,7 +2093,7 @@ class TopicRegistrationForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -2073,9 +2114,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-TopicRegistrationForm "1" --> "1" SecurityFilterChain
+TopicRegistrationForm "1" --> "1" TopicRegistrationManager
+TopicRegistrationManager ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" TopicRegistrationManager
 SecurityFilterChain ..> IAuditLogSystem
 @enduml
 ```
@@ -2106,9 +2147,9 @@ Mgr -> TopicDB : findRegistrationByIdempotencyKey(idempotencyKey)
 activate TopicDB
 TopicDB --> Mgr : existingOrNull
 deactivate TopicDB
-alt [Idempotent replay]
+alt Idempotent replay
   Mgr --> Form : existingRegistration
-else [New request]
+else New request
   Mgr -> UserDB : findStudentProfileByAccountId(studentId)
   activate UserDB
   UserDB --> Mgr : studentProfile
@@ -2121,21 +2162,21 @@ else [New request]
   activate TopicDB
   TopicDB --> Mgr : alreadyApproved
   deactivate TopicDB
-  alt [Profile exists & shift OPEN & !alreadyApproved & quota > 0]
+  alt Profile exists & shift OPEN & !alreadyApproved & quota > 0
     Mgr -> TopicDB : saveRegistration(pendingRegistration)
     activate TopicDB
     TopicDB --> Mgr : savedReg
     deactivate TopicDB
     Mgr -> INotif : sendUserNotification(lecturerAccount, newRegNotif)
     activate INotif
-    INotif --> Mgr : outboxSaved
+    INotif --> Mgr : void
     deactivate INotif
     Mgr -> IAudit : recordImmutableLog(registerTopicEvent)
     activate IAudit
     IAudit --> Mgr : auditLog
     deactivate IAudit
     Mgr --> Form : savedReg
-  else [Quota full / No profile / Already approved / Shift closed]
+  else Quota full / No profile / Already approved / Shift closed
     Mgr --> Form : throw BusinessRuleException
   end
 end
@@ -2268,7 +2309,7 @@ class TopicRegistrationManager {
   +submitRegistration(studentId : String, topicId : String, idempotencyKey : String) : TopicRegistration
 }
 
-TopicRegistrationForm "1" ..> "1" TopicRegistrationApiController : HTTPS/JSON (Fetch API)
+TopicRegistrationForm ..> TopicRegistrationApiController : HTTPS/JSON (Fetch API)
 TopicRegistrationApiController "1" --> "1" TopicRegistrationManager
 @enduml
 ```
@@ -2276,9 +2317,12 @@ TopicRegistrationApiController "1" --> "1" TopicRegistrationManager
 ### 2.4.5. Bước 5 — Thiết kế cuối cùng tích hợp tất cả (`Final Integrated Design` — UC 2.4)
 
 **Tinh chỉnh mô tả luồng sự kiện mức thiết kế:**
-1. **Xem đề tài mở trong ca:** `GET /api/shifts/{shiftId}/topics` qua `SecurityFilterChain` → `TopicRegistrationManager.getOpenTopicsInShift` truy vấn `ResearchTopicDB.findOpenTopicsInShift`.
-2. **Gửi đơn đăng ký:** `POST /api/registrations` mang `Idempotency-Key` + Cookie + CSRF → xác thực phiên & `@PreAuthorize("hasRole('STUDENT')")` → trong `@Transactional` kiểm tra chống gửi lặp theo `idempotencyKey`, xác nhận sinh viên có `StudentProfile`, ca đăng ký đang mở theo đồng hồ server, sinh viên chưa có `StudentPeriodMembership` trong đợt và đề tài còn chỉ tiêu → lưu `TopicRegistration (PENDING)` kèm snapshot hồ sơ, phát thông báo cho GVHD qua `INotificationSystem.sendUserNotification` (Outbox) và ghi `IAuditLogSystem.recordImmutableLog` trong cùng giao dịch → trả `HTTP 201 Created`.
-3. **Ngoại lệ:** Hết chỉ tiêu (`409 Conflict`), chưa hoàn thiện hồ sơ / đã trúng tuyển đợt này / ca đã đóng (`422 Unprocessable Entity`), chưa đăng nhập (`401`), sai vai trò (`403`).
+1. **Xem đề tài mở trong ca:** `GET /api/shifts/{shiftId}/topics` qua mẫu `Protected HTTP Request` → `TopicRegistrationManager.getOpenTopicsInShift` truy vấn `ResearchTopicDB.findOpenTopicsInShift`.
+2. **Gửi đơn đăng ký (`POST /api/registrations`):** Mang header `Idempotency-Key` + Cookie + CSRF → xác thực phiên & `@PreAuthorize("hasRole('STUDENT')")` → trong `@Transactional`:
+   - Kiểm tra chống gửi lặp theo phạm vi `(studentId, idempotencyKey)` (`UNIQUE(studentId, idempotencyKey)`): nếu đã tồn tại bản ghi khớp `topicId` thì trả lại kết quả cũ (`200 OK`); nếu cùng `Idempotency-Key` nhưng **khác `topicId`** (lệch payload) trả `409 Conflict`.
+   - Khóa/đọc trạng thái mới nhất của ca đăng ký và đề tài (`ResearchTopicDB.findShiftByIdForUpdate` / `findTopicByIdForUpdate`) phối hợp đồng bộ với UC 2.8 (phê duyệt đầy chỉ tiêu) và UC 2.15 (đóng/hủy ca): xác nhận `shift.status == OPEN` (theo giờ server), `topic.status == APPROVED`, `approvedCount < maxStudents`, sinh viên có `StudentProfile` và `!existsMembership(studentId, topic.periodId)`.
+   - Lưu `TopicRegistration (PENDING)` kèm snapshot hồ sơ, gọi `INotificationSystem.sendUserNotification` (Outbox) và `IAuditLogSystem.recordImmutableLog` cùng commit → trả `HTTP 201 Created`.
+3. **Ngoại lệ:** Lệch payload `Idempotency-Key` / hết chỉ tiêu / ca vừa đóng (`409 Conflict`), chưa có hồ sơ hoặc đã trúng tuyển đợt này (`422 Unprocessable Entity`), lỗi phiên/quyền (`401`/`403`).
 
 ```plantuml
 @startuml
@@ -2297,31 +2341,8 @@ participant ":UserDB" as UserDB
 participant ":INotificationSystem" as INotif
 participant ":IAuditLogSystem" as IAudit
 
-S -> Form : viewOpenTopicsInShift(shiftId)
-activate Form
-Form -> SecFilter : GET /api/shifts/{shiftId}/topics (Cookie)
-activate SecFilter
-SecFilter -> TokenStore : validate(opaqueToken)
-activate TokenStore
-TokenStore --> SecFilter : sessionContext(studentId, STUDENT)
-deactivate TokenStore
-SecFilter -> Api : getOpenTopics(shiftId)
-activate Api
-Api -> Mgr : getOpenTopicsInShift(shiftId)
-activate Mgr
-Mgr -> TopicDB : findOpenTopicsInShift(shiftId)
-activate TopicDB
-TopicDB --> Mgr : openTopics
-deactivate TopicDB
-Mgr --> Api : openTopics
-deactivate Mgr
-Api --> SecFilter : HTTP 200 OK (List<TopicSummaryDTO>)
-deactivate Api
-SecFilter --> Form : topicList
-deactivate SecFilter
-Form --> S : displayOpenTopics()
-
 S -> Form : confirmRegistration(topicId)
+activate Form
 Form -> SecFilter : POST /api/registrations (DTO + Idempotency-Key + Cookie + CSRF)
 activate SecFilter
 SecFilter -> TokenStore : validate(opaqueToken)
@@ -2332,35 +2353,43 @@ SecFilter -> Api : postRegistration(req, idempotencyKey)
 activate Api
 Api -> Mgr : submitRegistration(studentId, req.topicId, idempotencyKey)
 activate Mgr
-note right of Mgr : @PreAuthorize("hasRole('STUDENT')")\n@Transactional (REQUIRED)
-Mgr -> TopicDB : findRegistrationByIdempotencyKey(idempotencyKey)
+note right of Mgr : @PreAuthorize("hasRole('STUDENT')")\n@Transactional (REQUIRED)\nIdempotency scope: (studentId, operation, key)
+Mgr -> TopicDB : findRegistrationByStudentAndIdempotencyKey(studentId, idempotencyKey)
 activate TopicDB
 TopicDB --> Mgr : existingOrNull
 deactivate TopicDB
-alt [Idempotent replay]
+alt Existing key with same topicId (idempotent replay)
   Mgr --> Api : existingRegistration
   Api --> SecFilter : HTTP 200 OK (RegistrationDTO)
-else [New registration]
+else Existing key with different topicId (payload mismatch)
+  Mgr --> Api : throw IdempotencyConflictException
+  Api --> SecFilter : HTTP 409 Conflict (ErrorDTO)
+else New registration
   Mgr -> UserDB : findStudentProfileByAccountId(studentId)
   activate UserDB
   UserDB --> Mgr : profileOrNull
   deactivate UserDB
-  Mgr -> TopicDB : findTopicById(req.topicId)
+  Mgr -> TopicDB : findTopicByIdForUpdate(req.topicId)
   activate TopicDB
-  TopicDB --> Mgr : topic
+  note right of TopicDB : Read fresh topic & shift under lock\n(coordinated with UC 2.8 & UC 2.15)
+  TopicDB --> Mgr : lockedTopic
   deactivate TopicDB
-  Mgr -> TopicDB : existsMembership(studentId, topic.periodId)
+  Mgr -> TopicDB : findShiftByIdForUpdate(lockedTopic.shiftId)
+  activate TopicDB
+  TopicDB --> Mgr : lockedShift
+  deactivate TopicDB
+  Mgr -> TopicDB : existsMembership(studentId, lockedTopic.periodId)
   activate TopicDB
   TopicDB --> Mgr : alreadyApproved
   deactivate TopicDB
-  alt [Eligible & shift OPEN & quota available]
+  alt Profile exists & shift OPEN (server clock) & topic APPROVED & quota > 0 & !alreadyApproved
     Mgr -> TopicDB : saveRegistration(pendingReg)
     activate TopicDB
     TopicDB --> Mgr : savedReg
     deactivate TopicDB
     Mgr -> INotif : sendUserNotification(lecturerAccount, newRegNotif)
     activate INotif
-    INotif --> Mgr : outboxSaved
+    INotif --> Mgr : void
     deactivate INotif
     Mgr -> IAudit : recordImmutableLog(registerTopicEvent)
     activate IAudit
@@ -2368,10 +2397,10 @@ else [New registration]
     deactivate IAudit
     Mgr --> Api : savedReg
     Api --> SecFilter : HTTP 201 Created (RegistrationDTO)
-  else [Quota full]
-    Mgr --> Api : throw QuotaExceededException
+  else Shift closed / cancelled OR Topic full quota
+    Mgr --> Api : throw ShiftOrQuotaConflictException
     Api --> SecFilter : HTTP 409 Conflict (ErrorDTO)
-  else [No profile / Already approved / Shift closed]
+  else No profile OR Already approved in period
     Mgr --> Api : throw EligibilityException
     deactivate Mgr
     Api --> SecFilter : HTTP 422 Unprocessable Entity (ErrorDTO)
@@ -2396,12 +2425,13 @@ class TopicRegistrationForm {
   --
   +viewOpenTopicsInShift(shiftId : String) : void
   +confirmRegistration(topicId : String) : void
+  +displayRegistrationOutcome() : void
 }
 
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -2428,8 +2458,9 @@ class ResearchTopicDB {
   (from Business Services::Persistence)
   --
   +findOpenTopicsInShift(shiftId : String) : List<ResearchTopic>
-  +findRegistrationByIdempotencyKey(key : String) : TopicRegistration
-  +findTopicById(topicId : String) : ResearchTopic
+  +findRegistrationByStudentAndIdempotencyKey(studentId : String, key : String) : TopicRegistration
+  +findTopicByIdForUpdate(topicId : String) : ResearchTopic
+  +findShiftByIdForUpdate(shiftId : String) : RegistrationShift
   +existsMembership(studentId : String, periodId : String) : boolean
   +saveRegistration(reg : TopicRegistration) : TopicRegistration
 }
@@ -2451,7 +2482,9 @@ class RegistrationShift {
 class ResearchTopic {
   (from Business Services::Domain::ResearchTopic)
   -topicId : String
+  -shiftId : String
   -periodId : String
+  -status : TopicStatusEnum
   -maxStudents : int
   -approvedCount : int
 }
@@ -2459,6 +2492,7 @@ class ResearchTopic {
 class TopicRegistration {
   (from Business Services::Domain::ResearchTopic)
   -registrationId : String
+  -studentId : String
   -idempotencyKey : String
   -status : RegistrationStatusEnum
   -submittedAt : DateTime
@@ -2482,9 +2516,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-TopicRegistrationForm "1" ..> "1" SecurityFilterChain
+TopicRegistrationForm ..> TopicRegistrationApiController : HTTPS/JSON
+TopicRegistrationApiController ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" TopicRegistrationApiController
 TopicRegistrationApiController "1" --> "1" TopicRegistrationManager
 TopicRegistrationManager "1" --> "1" ResearchTopicDB
 TopicRegistrationManager "1" --> "1" UserDB
@@ -2497,7 +2531,6 @@ UserDB "1" --> "0..*" StudentProfile
 ResearchTopic "1" -- "0..*" TopicRegistration
 @enduml
 ```
-
 ---
 
 ## 2.5. Nộp báo cáo (UC 2.5)
@@ -2541,7 +2574,7 @@ Report --> Mgr : progressReport
 deactivate Report
 Mgr -> INotif : sendUserNotification(supervisorAccount, newReportNotif)
 activate INotif
-INotif --> Mgr : outboxSaved
+INotif --> Mgr : void
 deactivate INotif
 Mgr -> IAudit : recordImmutableLog(submitReportEvent)
 activate IAudit
@@ -2636,20 +2669,20 @@ deactivate TokenStore
 SecFilter -> Mgr : submitProgressReport(studentId, topicId, dto, file)
 activate Mgr
 Mgr -> Mgr : verifyStudentMembershipInTopic(studentId, topicId)
-alt [Not a member of this topic]
+alt Not a member of this topic
   Mgr -> IAudit : recordImmutableLog(forbiddenSubmitEvent)
   activate IAudit
   note right of IAudit : REQUIRES_NEW
   IAudit --> Mgr : auditLog
   deactivate IAudit
   Mgr --> SecFilter : error403Forbidden
-else [Authorized member]
+else Authorized member
   Mgr -> IFile : uploadSecureAttachment(file, PROGRESS_REPORT)
   activate IFile
-  alt [Clean & valid <= 50MB]
+  alt Clean & valid <= 50MB
     IFile --> Mgr : attachmentMetadata
     Mgr --> SecFilter : success
-  else [Malware / Invalid file / ClamAV unavailable]
+  else Malware / Invalid file / ClamAV unavailable
     IFile --> Mgr : throw SecurityFileException
     deactivate IFile
     Mgr --> SecFilter : error422Or503
@@ -2678,7 +2711,7 @@ class ReportSubmissionForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -2706,9 +2739,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-ReportSubmissionForm "1" --> "1" SecurityFilterChain
+ReportSubmissionForm "1" --> "1" ReportTrackingManager
+ReportTrackingManager ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" ReportTrackingManager
 ReportTrackingManager ..> IFileSecurityAndStorageSystem
 ReportTrackingManager ..> IAuditLogSystem
 @enduml
@@ -2754,7 +2787,7 @@ TopicDB --> Mgr : savedReport
 deactivate TopicDB
 Mgr -> INotif : sendUserNotification(supervisorAccount, newReportNotif)
 activate INotif
-INotif --> Mgr : outboxSaved
+INotif --> Mgr : void
 deactivate INotif
 Mgr -> IAudit : recordImmutableLog(submitReportEvent)
 activate IAudit
@@ -2890,7 +2923,7 @@ class ReportTrackingManager {
   +submitProgressReport(studentId : String, topicId : String, dto : ReportSubmitDTO, file : FileData) : ProgressReport
 }
 
-ReportSubmissionForm "1" ..> "1" ProgressReportApiController : HTTPS / multipart/form-data
+ReportSubmissionForm ..> ProgressReportApiController : HTTPS / multipart/form-data
 ProgressReportApiController "1" --> "1" ReportTrackingManager
 @enduml
 ```
@@ -2902,7 +2935,8 @@ ProgressReportApiController "1" --> "1" ReportTrackingManager
 2. **Nộp báo cáo kèm tệp:** `POST /api/topics/{topicId}/reports` (`multipart/form-data` + Cookie + CSRF) qua `SecurityFilterChain` → `ProgressReportApiController` → `ReportTrackingManager`:
    - Kiểm tra `@PreAuthorize("hasRole('STUDENT')")` và quyền thành viên của `topicId` (vi phạm → ghi `IAuditLogSystem` `REQUIRES_NEW` + trả `403`).
    - Gọi `IFileSecurityAndStorageSystem.uploadSecureAttachment(fileData, PROGRESS_REPORT)` (quét `ClamAV` đồng bộ, ≤ 50 MB, fail-closed; lỗi tệp/mã độc trả `422`, lỗi ClamAV trả `503`).
-   - Trong `@Transactional`: đối chiếu đồng hồ máy chủ gắn trạng thái `ON_TIME` hoặc `LATE`, lưu `ProgressReport` qua `ResearchTopicDB.saveProgressReport`, gửi thông báo GVHD qua `INotificationSystem.sendUserNotification` và ghi `IAuditLogSystem.recordImmutableLog` (`REQUIRED`) → trả `HTTP 201 Created (ProgressReportDTO)`.
+   - Kiểm tra hợp lệ loại báo cáo/mốc (`milestone` / `reportType`) và quy tắc nộp lại (tạo phiên bản báo cáo mới gắn `versionNo`, không xóa vật lý bản đã nộp trước).
+   - Trong `@Transactional`: đối chiếu đồng hồ máy chủ với `ResearchPeriod.reportDeadline` gắn nhãn `ON_TIME` hoặc `LATE` theo quy định gốc, lưu `ProgressReport` qua `ResearchTopicDB.saveProgressReport`, gửi thông báo GVHD qua `INotificationSystem.sendUserNotification` và ghi `IAuditLogSystem.recordImmutableLog` (`REQUIRED`) → trả `HTTP 201 Created (ProgressReportDTO)`. Nếu giao dịch DB rollback sau khi tệp đã ghi, đánh dấu/dọn tệp mồ côi theo cơ chế đối soát `FileSecurityAndStorageSystem`.
 
 ```plantuml
 @startuml
@@ -2941,7 +2975,7 @@ Mgr -> TopicDB : existsMembership(studentId, topic.periodId)
 activate TopicDB
 TopicDB --> Mgr : isMember
 deactivate TopicDB
-alt [Not a member of topic]
+alt Not a member of topic
   Mgr -> IAudit : recordImmutableLog(forbiddenSubmitEvent)
   activate IAudit
   note right of IAudit : REQUIRES_NEW
@@ -2949,11 +2983,11 @@ alt [Not a member of topic]
   deactivate IAudit
   Mgr --> Api : throw AccessDeniedException
   Api --> SecFilter : HTTP 403 Forbidden
-else [Authorized member]
+else Authorized member
   Mgr -> IFile : uploadSecureAttachment(fileData, PROGRESS_REPORT)
   activate IFile
   note right of IFile : Sync ClamAV scan <= 50MB (fail-closed)
-  alt [File clean & stored]
+  alt File clean & stored
     IFile --> Mgr : attachmentMetadata
     deactivate IFile
     note right of Mgr : @Transactional (REQUIRED)\nTag ON_TIME / LATE using server clock
@@ -2967,7 +3001,7 @@ else [Authorized member]
     deactivate TopicDB
     Mgr -> INotif : sendUserNotification(supervisorAccount, newReportNotif)
     activate INotif
-    INotif --> Mgr : outboxSaved
+    INotif --> Mgr : void
     deactivate INotif
     Mgr -> IAudit : recordImmutableLog(submitReportEvent)
     activate IAudit
@@ -2975,7 +3009,7 @@ else [Authorized member]
     deactivate IAudit
     Mgr --> Api : savedReport
     Api --> SecFilter : HTTP 201 Created (ProgressReportDTO)
-  else [Invalid file / Malware / ClamAV error]
+  else Invalid file / Malware / ClamAV error
     IFile --> Mgr : throw SecurityFileException
     Mgr --> Api : throw SecurityFileException
     deactivate Mgr
@@ -3006,7 +3040,7 @@ class ReportSubmissionForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -3085,9 +3119,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-ReportSubmissionForm "1" ..> "1" SecurityFilterChain
+ReportSubmissionForm ..> ProgressReportApiController : HTTPS/JSON
+ProgressReportApiController ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" ProgressReportApiController
 ProgressReportApiController "1" --> "1" ReportTrackingManager
 ReportTrackingManager "1" --> "1" ResearchTopicDB
 ReportTrackingManager ..> IFileSecurityAndStorageSystem

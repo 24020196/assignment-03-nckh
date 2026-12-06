@@ -51,7 +51,7 @@ Appt --> Coord : appointment
 deactivate Appt
 Coord -> INotif : sendUserNotification(lecturerAccount, newAppointmentNotif)
 activate INotif
-INotif --> Coord : outboxSaved
+INotif --> Coord : void
 deactivate INotif
 Coord --> Form : appointment
 deactivate Coord
@@ -160,7 +160,7 @@ class AppointmentBookingForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -175,9 +175,9 @@ class AppointmentCoordinator {
   +bookAppointment(studentId : String, dto : AppointmentRequestDTO) : Appointment
 }
 
-AppointmentBookingForm "1" --> "1" SecurityFilterChain
+AppointmentBookingForm "1" --> "1" AppointmentCoordinator
+AppointmentCoordinator ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" AppointmentCoordinator
 @enduml
 ```
 
@@ -212,7 +212,7 @@ InterDB --> Coord : savedAppointment
 deactivate InterDB
 Coord -> INotif : sendUserNotification(lecturerAccount, newAppointmentNotif)
 activate INotif
-INotif --> Coord : outboxSaved
+INotif --> Coord : void
 deactivate INotif
 Coord --> Form : savedAppointment
 deactivate Coord
@@ -320,7 +320,7 @@ class AppointmentCoordinator {
   +bookAppointment(studentId : String, dto : AppointmentRequestDTO) : Appointment
 }
 
-AppointmentBookingForm "1" ..> "1" AppointmentApiController : HTTPS/JSON (Fetch API)
+AppointmentBookingForm ..> AppointmentApiController : HTTPS/JSON (Fetch API)
 AppointmentApiController "1" --> "1" AppointmentCoordinator
 @enduml
 ```
@@ -328,8 +328,12 @@ AppointmentApiController "1" --> "1" AppointmentCoordinator
 ### 2.16.5. Bước 5 — Thiết kế cuối cùng tích hợp tất cả (`Final Integrated Design` — UC 2.16)
 
 **Tinh chỉnh mô tả luồng sự kiện mức thiết kế:**
-1. Sinh viên xem lịch rảnh tham khảo qua `GET /api/lecturers/{lecturerId}/schedule-note`, sau đó gửi `POST /api/appointments` (JSON gồm ngày, giờ, hình thức, nội dung; Cookie + CSRF) qua `SecurityFilterChain` → `AppointmentApiController` → `AppointmentCoordinator.bookAppointment`.
-2. Máy chủ xác thực `@PreAuthorize("hasRole('STUDENT')")`, kiểm tra đầy đủ thông tin & thời điểm hẹn ở tương lai (thiếu thông tin trả `422`), nạp GVHD từ `UserDB`, trong `@Transactional` lưu `Appointment (PENDING)` qua `InteractionDB.saveAppointment` và gọi `INotificationSystem.sendUserNotification` gửi thông báo cho GVHD → trả `HTTP 201 Created (AppointmentDTO)`.
+1. Sinh viên xem lịch rảnh tham khảo qua `GET /api/lecturers/{lecturerId}/schedule-note`, sau đó gửi `POST /api/appointments` (JSON gồm ngày, giờ, hình thức, nội dung; Cookie + CSRF) qua mẫu `Protected HTTP Request` → `AppointmentApiController` → `AppointmentCoordinator.bookAppointment`.
+2. Máy chủ xác thực `@PreAuthorize("hasRole('STUDENT')")` và kiểm tra đủ 3 điều kiện nghiệp vụ:
+   - Thông tin đầy đủ và thời điểm hẹn ở tương lai theo đồng hồ máy chủ (`dto.scheduledAt > serverNow`; vi phạm trả `422`).
+   - **Sinh viên thực sự đang thuộc nhóm của đề tài hợp lệ do đúng GVHD này hướng dẫn** qua `ResearchTopicDB.existsMembershipWithSupervisor(studentId, dto.lecturerId)` (khớp Ma trận `1.5.3`; vi phạm trả `403 Forbidden`).
+   - Không trùng khung giờ với lịch hẹn đã `CONFIRMED` khác của GVHD (`!InteractionDB.existsConfirmedOverlap(dto.lecturerId, dto.scheduledAt)`; trùng trả `409 Conflict`).
+3. Trong `@Transactional`: nạp GVHD từ `UserDB.findById`, lưu `Appointment (PENDING)` qua `InteractionDB.saveAppointment` và gọi `INotificationSystem.sendUserNotification` gửi thông báo cho GVHD → trả `HTTP 201 Created (AppointmentDTO)`.
 
 ```plantuml
 @startuml
@@ -343,6 +347,7 @@ participant ":SecurityFilterChain" as SecFilter
 participant ":SessionTokenStore" as TokenStore
 participant ":AppointmentApiController" as Api
 participant ":AppointmentCoordinator" as Coord
+participant ":ResearchTopicDB" as TopicDB
 participant ":UserDB" as UserDB
 participant ":InteractionDB" as InterDB
 participant ":INotificationSystem" as INotif
@@ -360,26 +365,45 @@ activate Api
 Api -> Coord : bookAppointment(studentId, dto)
 activate Coord
 note right of Coord : @PreAuthorize("hasRole('STUDENT')")\n@Transactional (REQUIRED)
-alt [Missing required fields or past timestamp]
+alt Missing required fields OR scheduledAt <= serverNow
   Coord --> Api : throw ValidationException
   Api --> SecFilter : HTTP 422 Unprocessable Entity (ErrorDTO)
-else [Valid appointment request]
-  Coord -> UserDB : findById(dto.lecturerId)
-  activate UserDB
-  UserDB --> Coord : lecturerAccount
-  deactivate UserDB
-  Coord -> InterDB : saveAppointment(pendingAppointment)
-  activate InterDB
-  InterDB --> Coord : savedAppointment
-  deactivate InterDB
-  Coord -> INotif : sendUserNotification(lecturerAccount, newAppointmentNotif)
-  activate INotif
-  INotif --> Coord : outboxSaved
-  deactivate INotif
-  Coord --> Api : savedAppointment
-  deactivate Coord
-  Api --> SecFilter : HTTP 201 Created (AppointmentDTO)
-  deactivate Api
+else Valid input fields
+  Coord -> TopicDB : existsMembershipWithSupervisor(studentId, dto.lecturerId)
+  activate TopicDB
+  note right of TopicDB : Verify student belongs to an active topic\nsupervised by this exact lecturer
+  TopicDB --> Coord : isSupervisedStudent
+  deactivate TopicDB
+  alt !isSupervisedStudent
+    Coord --> Api : throw AccessDeniedException
+    Api --> SecFilter : HTTP 403 Forbidden (ErrorDTO)
+  else Authorized student of supervisor
+    Coord -> InterDB : existsConfirmedOverlap(dto.lecturerId, dto.scheduledAt)
+    activate InterDB
+    InterDB --> Coord : hasOverlap
+    deactivate InterDB
+    alt hasOverlap
+      Coord --> Api : throw ScheduleConflictException
+      Api --> SecFilter : HTTP 409 Conflict (ErrorDTO)
+    else Slot available
+      Coord -> UserDB : findById(dto.lecturerId)
+      activate UserDB
+      UserDB --> Coord : lecturerAccount
+      deactivate UserDB
+      Coord -> InterDB : saveAppointment(pendingAppointment)
+      activate InterDB
+      InterDB --> Coord : savedAppointment
+      deactivate InterDB
+      Coord -> INotif : sendUserNotification(lecturerAccount, newAppointmentNotif)
+      activate INotif
+      INotif --> Coord : void
+      deactivate INotif
+      Coord --> Api : savedAppointment
+      deactivate Coord
+      Api --> SecFilter : HTTP 201 Created (AppointmentDTO)
+      deactivate Api
+    end
+  end
 end
 SecFilter --> Form : response
 deactivate SecFilter
@@ -399,12 +423,13 @@ class AppointmentBookingForm {
   --
   +viewLecturerSchedule(lecturerId : String) : void
   +submitAppointmentRequest(dto : AppointmentRequestDTO) : void
+  +displayBookingOutcome() : void
 }
 
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -427,6 +452,12 @@ class AppointmentCoordinator {
   +bookAppointment(studentId : String, dto : AppointmentRequestDTO) : Appointment
 }
 
+class ResearchTopicDB {
+  (from Business Services::Persistence)
+  --
+  +existsMembershipWithSupervisor(studentId : String, lecturerId : String) : boolean
+}
+
 class UserDB {
   (from Business Services::Persistence)
   --
@@ -436,6 +467,7 @@ class UserDB {
 class InteractionDB {
   (from Business Services::Persistence)
   --
+  +existsConfirmedOverlap(lecturerId : String, scheduledAt : DateTime) : boolean
   +saveAppointment(appointment : Appointment) : Appointment
 }
 
@@ -462,10 +494,11 @@ interface INotificationSystem <<Interface>> {
   +sendUserNotification(recipient : Account, notification : Notification) : void
 }
 
-AppointmentBookingForm "1" ..> "1" SecurityFilterChain
+AppointmentBookingForm ..> AppointmentApiController : HTTPS/JSON
+AppointmentApiController ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" AppointmentApiController
 AppointmentApiController "1" --> "1" AppointmentCoordinator
+AppointmentCoordinator "1" --> "1" ResearchTopicDB
 AppointmentCoordinator "1" --> "1" UserDB
 AppointmentCoordinator "1" --> "1" InteractionDB
 AppointmentCoordinator ..> INotificationSystem
@@ -473,7 +506,6 @@ UserDB "1" --> "0..*" Account
 InteractionDB "1" --> "0..*" Appointment
 @enduml
 ```
-
 ---
 
 ## 2.17. Quản lý đề tài hướng dẫn (UC 2.17)
@@ -504,8 +536,8 @@ L -> Form : updateSupervisedTopic(topicId, updateInput, guidanceFile)
 activate Form
 Form -> Mgr : updateSupervisedTopic(lecturerId, topicId, dto, guidanceFile)
 activate Mgr
-opt [guidanceFile attached]
-  Mgr -> IFile : uploadSecureAttachment(guidanceFile, TOPIC_DOCUMENT)
+opt guidanceFile attached
+  Mgr -> IFile : uploadSecureAttachment(guidanceFile, GUIDANCE_DOC)
   activate IFile
   IFile --> Mgr : attachmentMetadata
   deactivate IFile
@@ -598,16 +630,16 @@ TokenStore --> SecFilter : sessionContext(lecturerId, LECTURER)
 deactivate TokenStore
 SecFilter -> Mgr : updateSupervisedTopic(lecturerId, topicId, dto, guidanceFile)
 activate Mgr
-alt [Not supervisor of topic]
+alt Not supervisor of topic
   Mgr -> IAudit : recordImmutableLog(forbiddenTopicEditEvent)
   activate IAudit
   note right of IAudit : REQUIRES_NEW
   IAudit --> Mgr : auditLog
   deactivate IAudit
   Mgr --> SecFilter : error403Forbidden
-else [Authorized supervisor]
-  opt [guidanceFile attached]
-    Mgr -> IFile : uploadSecureAttachment(guidanceFile, TOPIC_DOCUMENT)
+else Authorized supervisor
+  opt guidanceFile attached
+    Mgr -> IFile : uploadSecureAttachment(guidanceFile, GUIDANCE_DOC)
     activate IFile
     IFile --> Mgr : attachmentMetadata
     deactivate IFile
@@ -637,7 +669,7 @@ class TopicSupervisionForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -664,9 +696,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-TopicSupervisionForm "1" --> "1" SecurityFilterChain
+TopicSupervisionForm "1" --> "1" TopicCatalogManager
+TopicCatalogManager ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" TopicCatalogManager
 TopicCatalogManager ..> IFileSecurityAndStorageSystem
 TopicCatalogManager ..> IAuditLogSystem
 @enduml
@@ -696,9 +728,9 @@ Mgr -> TopicDB : findTopicById(topicId)
 activate TopicDB
 TopicDB --> Mgr : topic
 deactivate TopicDB
-alt [topic.isCoreLocked & dto modifies core fields]
+alt topic.isCoreLocked & dto modifies core fields
   Mgr --> Form : throw CoreFieldsLockedException
-else [Allowed update]
+else Allowed update
   Mgr -> TopicDB : saveTopic(updatedTopic)
   activate TopicDB
   TopicDB --> Mgr : savedTopic
@@ -808,7 +840,7 @@ class TopicCatalogManager {
   +updateSupervisedTopic(lecturerId : String, topicId : String, dto : TopicUpdateDTO, file : FileData) : ResearchTopic
 }
 
-TopicSupervisionForm "1" ..> "1" TopicCatalogApiController : HTTPS / multipart/form-data
+TopicSupervisionForm ..> TopicCatalogApiController : HTTPS / multipart/form-data
 TopicCatalogApiController "1" --> "1" TopicCatalogManager
 @enduml
 ```
@@ -816,10 +848,10 @@ TopicCatalogApiController "1" --> "1" TopicCatalogManager
 ### 2.17.5. Bước 5 — Thiết kế cuối cùng tích hợp tất cả (`Final Integrated Design` — UC 2.17)
 
 **Tinh chỉnh mô tả luồng sự kiện mức thiết kế:**
-1. GVHD gửi `PUT /api/topics/{topicId}` (`multipart/form-data` + Cookie + CSRF) qua `SecurityFilterChain` → `TopicCatalogApiController` → `TopicCatalogManager.updateSupervisedTopic`.
-2. Kiểm tra `@PreAuthorize("hasRole('LECTURER')")`, xác minh `topic.supervisorId == lecturerId` (sai trả `403` + Audit `REQUIRES_NEW`) và kiểm tra quy tắc khóa trường cốt lõi (`isCoreLocked == true` cấm sửa trường cốt lõi, vi phạm trả `422`).
-3. Nếu đính kèm tài liệu hướng dẫn, quét đồng bộ qua `IFileSecurityAndStorageSystem.uploadSecureAttachment(fileData, TOPIC_DOCUMENT)` (≤ 50 MB, `ClamAV`, fail-closed).
-4. Trong `@Transactional`: lưu `ResearchTopic` qua `ResearchTopicDB.saveTopic` và ghi `IAuditLogSystem.recordImmutableLog` (giá trị cũ/mới) → trả `HTTP 200 OK (TopicDetailDTO)`.
+1. GVHD gửi `PUT /api/topics/{topicId}` (`multipart/form-data` + Cookie + CSRF) qua mẫu `Protected HTTP Request` → `TopicCatalogApiController` → `TopicCatalogManager.updateSupervisedTopic`.
+2. Nếu đính kèm tài liệu hướng dẫn, quét đồng bộ **trước khi giữ khóa DB** qua `IFileSecurityAndStorageSystem.uploadSecureAttachment(fileData, GUIDANCE_DOC)` (enum `GUIDANCE_DOC` theo `DE 2.4.2`, ≤ 50 MB, `ClamAV`, fail-closed; nếu lỗi tệp trả `422`/`503`, nếu TX rollback sau đó đánh dấu/dọn tệp mồ côi).
+3. Trong `@Transactional`: **khóa bản ghi đề tài `ResearchTopicDB.findTopicByIdForUpdate(topicId)`**, kiểm tra `@PreAuthorize("hasRole('LECTURER')")`, xác minh `lockedTopic.supervisorId == lecturerId` (sai trả `403` + Audit `REQUIRES_NEW`) và bảo vệ trường cốt lõi bằng **whitelist phía máy chủ** khi `lockedTopic.isCoreLocked == true` (tuyệt đối không tin cờ/field từ DTO phía client; cố sửa tên/mục tiêu/chỉ tiêu khi đã khóa trả `422`).
+4. Lưu cập nhật qua `ResearchTopicDB.saveTopic` và ghi `IAuditLogSystem.recordImmutableLog` (giá trị cũ/mới) cùng commit → trả `HTTP 200 OK (TopicDetailDTO)`.
 
 ```plantuml
 @startuml
@@ -833,8 +865,8 @@ participant ":SecurityFilterChain" as SecFilter
 participant ":SessionTokenStore" as TokenStore
 participant ":TopicCatalogApiController" as Api
 participant ":TopicCatalogManager" as Mgr
-participant ":ResearchTopicDB" as TopicDB
 participant ":IFileSecurityAndStorageSystem" as IFile
+participant ":ResearchTopicDB" as TopicDB
 participant ":IAuditLogSystem" as IAudit
 
 L -> Form : updateSupervisedTopic(topicId, dto, guidanceFile)
@@ -849,11 +881,20 @@ SecFilter -> Api : putSupervisedTopic(topicId, dto, multipartDoc)
 activate Api
 Api -> Mgr : updateSupervisedTopic(lecturerId, topicId, dto, fileData)
 activate Mgr
-Mgr -> TopicDB : findTopicById(topicId)
+opt guidanceFile attached
+  Mgr -> IFile : uploadSecureAttachment(fileData, GUIDANCE_DOC)
+  activate IFile
+  note right of IFile : Sync ClamAV scan <= 50MB (DE 2.4.2, fail-closed)
+  IFile --> Mgr : attachmentMetadata
+  deactivate IFile
+end
+note right of Mgr : @PreAuthorize("hasRole('LECTURER')")\n@Transactional (REQUIRED)
+Mgr -> TopicDB : findTopicByIdForUpdate(topicId)
 activate TopicDB
-TopicDB --> Mgr : topic
+note right of TopicDB : Lock topic to enforce isCoreLocked under concurrent approval
+TopicDB --> Mgr : lockedTopic
 deactivate TopicDB
-alt [topic.supervisorId != lecturerId]
+alt lockedTopic.supervisorId != lecturerId
   Mgr -> IAudit : recordImmutableLog(forbiddenTopicEditEvent)
   activate IAudit
   note right of IAudit : REQUIRES_NEW
@@ -861,18 +902,10 @@ alt [topic.supervisorId != lecturerId]
   deactivate IAudit
   Mgr --> Api : throw AccessDeniedException
   Api --> SecFilter : HTTP 403 Forbidden
-else [topic.isCoreLocked & dto modifies core fields]
+else lockedTopic.isCoreLocked & dto touches non-whitelisted core fields
   Mgr --> Api : throw CoreFieldsLockedException
   Api --> SecFilter : HTTP 422 Unprocessable Entity (ErrorDTO)
-else [Valid update]
-  opt [guidanceFile attached]
-    Mgr -> IFile : uploadSecureAttachment(fileData, TOPIC_DOCUMENT)
-    activate IFile
-    note right of IFile : Sync ClamAV scan <= 50MB (fail-closed)
-    IFile --> Mgr : attachmentMetadata
-    deactivate IFile
-  end
-  note right of Mgr : @Transactional (REQUIRED)
+else Valid whitelisted update
   Mgr -> TopicDB : saveTopic(updatedTopic)
   activate TopicDB
   TopicDB --> Mgr : savedTopic
@@ -903,12 +936,13 @@ class TopicSupervisionForm {
   (from Presentation)
   --
   +updateSupervisedTopic(topicId : String, dto : Object, guidanceFile : File) : void
+  +displayUpdateOutcome() : void
 }
 
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -935,7 +969,7 @@ class ResearchTopicDB {
   (from Business Services::Persistence)
   --
   +findTopicsBySupervisor(lecturerId : String) : List<ResearchTopic>
-  +findTopicById(topicId : String) : ResearchTopic
+  +findTopicByIdForUpdate(topicId : String) : ResearchTopic
   +saveTopic(topic : ResearchTopic) : ResearchTopic
 }
 
@@ -960,9 +994,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-TopicSupervisionForm "1" ..> "1" SecurityFilterChain
+TopicSupervisionForm ..> TopicCatalogApiController : HTTPS / multipart/form-data
+TopicCatalogApiController ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" TopicCatalogApiController
 TopicCatalogApiController "1" --> "1" TopicCatalogManager
 TopicCatalogManager "1" --> "1" ResearchTopicDB
 TopicCatalogManager ..> IFileSecurityAndStorageSystem
@@ -970,7 +1004,6 @@ TopicCatalogManager ..> IAuditLogSystem
 ResearchTopicDB "1" --> "0..*" ResearchTopic
 @enduml
 ```
-
 ---
 
 ## 2.18. Quản lý lịch hẹn (UC 2.18)
@@ -997,7 +1030,7 @@ participant ":Appointment" as Appt
 participant ":IBackgroundJobSchedulerSystem" as ISched
 participant ":INotificationSystem" as INotif
 
-alt [Confirm appointment]
+alt Confirm appointment
   L -> Form : confirmAppointment(appointmentId)
   activate Form
   Form -> Coord : confirmAppointment(lecturerId, appointmentId)
@@ -1009,15 +1042,15 @@ alt [Confirm appointment]
   Coord -> ISched : scheduleAppointmentReminder(confirmedAppt)
   activate ISched
   note right of ISched : Reminder 30 minutes before scheduledAt
-  ISched --> Coord : reminderScheduled
+  ISched --> Coord : void
   deactivate ISched
   Coord -> INotif : sendUserNotification(studentAccount, confirmedApptNotif)
   activate INotif
-  INotif --> Coord : outboxSaved
+  INotif --> Coord : void
   deactivate INotif
   Coord --> Form : confirmedAppt
   deactivate Coord
-else [Reject or Cancel with mandatory reason]
+else Reject or Cancel with mandatory reason
   L -> Form : rejectOrCancelAppointment(appointmentId, reason)
   Form -> Coord : rejectAppointment(lecturerId, appointmentId, reason)
   activate Coord
@@ -1025,15 +1058,15 @@ else [Reject or Cancel with mandatory reason]
   activate Appt
   Appt --> Coord : updatedAppt
   deactivate Appt
-  opt [Was previously CONFIRMED]
+  opt Was previously CONFIRMED
     Coord -> ISched : cancelAppointmentReminder(updatedAppt)
     activate ISched
-    ISched --> Coord : reminderCancelled
+    ISched --> Coord : void
     deactivate ISched
   end
   Coord -> INotif : sendUserNotification(studentAccount, rejectedApptNotif)
   activate INotif
-  INotif --> Coord : outboxSaved
+  INotif --> Coord : void
   deactivate INotif
   Coord --> Form : updatedAppt
   deactivate Coord
@@ -1146,7 +1179,7 @@ class AppointmentManagementForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -1161,9 +1194,9 @@ class AppointmentCoordinator {
   +confirmAppointment(lecturerId : String, appointmentId : String) : Appointment
 }
 
-AppointmentManagementForm "1" --> "1" SecurityFilterChain
+AppointmentManagementForm "1" --> "1" AppointmentCoordinator
+AppointmentCoordinator ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" AppointmentCoordinator
 @enduml
 ```
 
@@ -1198,11 +1231,11 @@ InterDB --> Coord : savedAppt
 deactivate InterDB
 Coord -> ISched : scheduleAppointmentReminder(savedAppt)
 activate ISched
-ISched --> Coord : reminderJobPersisted
+ISched --> Coord : void
 deactivate ISched
 Coord -> INotif : sendUserNotification(studentAccount, confirmedApptNotif)
 activate INotif
-INotif --> Coord : outboxSaved
+INotif --> Coord : void
 deactivate INotif
 Coord --> Form : savedAppt
 deactivate Coord
@@ -1318,7 +1351,7 @@ class AppointmentCoordinator {
   +cancelAppointment(actorId : String, appointmentId : String, reason : String) : Appointment
 }
 
-AppointmentManagementForm "1" ..> "1" AppointmentApiController : HTTPS/JSON (Fetch API)
+AppointmentManagementForm ..> AppointmentApiController : HTTPS/JSON (Fetch API)
 AppointmentApiController "1" --> "1" AppointmentCoordinator
 @enduml
 ```
@@ -1326,11 +1359,11 @@ AppointmentApiController "1" --> "1" AppointmentCoordinator
 ### 2.18.5. Bước 5 — Thiết kế cuối cùng tích hợp tất cả (`Final Integrated Design` — UC 2.18)
 
 **Tinh chỉnh mô tả luồng sự kiện mức thiết kế:**
-1. GVHD gửi `POST /api/appointments/{id}/confirm` hoặc `/reject` hoặc `/cancel` (Cookie + CSRF) qua `SecurityFilterChain` → `AppointmentApiController` → `AppointmentCoordinator`.
-2. Xác thực `@PreAuthorize("hasRole('LECTURER')")` và `appointment.lecturerId == lecturerId` (sai trả `403`).
-3. Trong `@Transactional`:
-   - **Xác nhận:** cập nhật `CONFIRMED` qua `InteractionDB.saveAppointment`, gọi `IBackgroundJobSchedulerSystem.scheduleAppointmentReminder(savedAppt)` (nhắc trước 30 phút), gửi `INotificationSystem.sendUserNotification` cho SV → `HTTP 200 OK`.
-   - **Từ chối / Hủy:** bắt buộc có lý do (trống trả `422`), cập nhật `REJECTED`/`CANCELLED`, nếu trước đó là `CONFIRMED` thì gọi `IBackgroundJobSchedulerSystem.cancelAppointmentReminder(savedAppt)` (tăng `scheduleVersion`/hủy job nhắc), gửi thông báo lý do cho SV → `HTTP 200 OK`.
+1. GVHD gửi `POST /api/appointments/{id}/confirm`, `/reject` hoặc `/cancel` (Cookie + CSRF) qua mẫu `Protected HTTP Request` → `AppointmentApiController` → `AppointmentCoordinator`.
+2. Trong `@Transactional`, khóa bản ghi lịch hẹn **`InteractionDB.findAppointmentByIdForUpdate(appointmentId)`**, xác thực `@PreAuthorize("hasRole('LECTURER')")` và `lockedAppt.lecturerId == lecturerId` (sai trả `403`), sau đó áp dụng **guard chuyển trạng thái chặt chẽ**:
+   - **Xác nhận (`PENDING → CONFIRMED`):** Kiểm tra `lockedAppt.status == PENDING` (khác trả `409`), thời điểm hẹn chưa qua (`scheduledAt > serverNow`, quá hạn trả `422`) và không trùng lịch `CONFIRMED` khác (`!existsConfirmedOverlap`, trùng trả `409`) → lưu `CONFIRMED`, gọi `IBackgroundJobSchedulerSystem.scheduleAppointmentReminder(savedAppt)` (nhắc trước 30 phút) và `INotificationSystem.sendUserNotification` cùng TX → `HTTP 200 OK`.
+   - **Từ chối (`PENDING → REJECTED`):** Bắt buộc có lý do (trống trả `422`), kiểm tra `lockedAppt.status == PENDING` (`409` nếu đã xử lý) → lưu `REJECTED` + gửi thông báo SV cùng TX → `HTTP 200 OK`.
+   - **Hủy lịch đã xác nhận (`CONFIRMED → CANCELLED`):** Bắt buộc có lý do (`422`), kiểm tra `lockedAppt.status == CONFIRMED` (`409` nếu sai trạng thái) → lưu `CANCELLED`, gọi `IBackgroundJobSchedulerSystem.cancelAppointmentReminder(savedAppt)` và gửi thông báo SV cùng TX → `HTTP 200 OK`.
 
 ```plantuml
 @startuml
@@ -1350,7 +1383,7 @@ participant ":INotificationSystem" as INotif
 
 L -> Form : decideAppointment(appointmentId, action, reason)
 activate Form
-alt [Confirm]
+alt Confirm (PENDING -> CONFIRMED)
   Form -> SecFilter : POST /api/appointments/{id}/confirm (Cookie + CSRF)
   activate SecFilter
   SecFilter -> TokenStore : validate(opaqueToken)
@@ -1362,35 +1395,50 @@ alt [Confirm]
   Api -> Coord : confirmAppointment(lecturerId, appointmentId)
   activate Coord
   note right of Coord : @PreAuthorize("hasRole('LECTURER')")\n@Transactional (REQUIRED)
-  Coord -> InterDB : findAppointmentById(appointmentId)
+  Coord -> InterDB : findAppointmentByIdForUpdate(appointmentId)
   activate InterDB
-  InterDB --> Coord : appt
+  InterDB --> Coord : lockedAppt
   deactivate InterDB
-  alt [appt.lecturerId != lecturerId]
+  alt lockedAppt.lecturerId != lecturerId
     Coord --> Api : throw AccessDeniedException
     Api --> SecFilter : HTTP 403 Forbidden
-  else [Authorized & PENDING]
-    Coord -> InterDB : saveAppointment(confirmedAppt)
+  else lockedAppt.status != PENDING
+    Coord --> Api : throw IllegalStateConflictException
+    Api --> SecFilter : HTTP 409 Conflict
+  else lockedAppt.scheduledAt <= serverNow
+    Coord --> Api : throw AppointmentExpiredException
+    Api --> SecFilter : HTTP 422 Unprocessable Entity
+  else Valid PENDING & future slot
+    Coord -> InterDB : existsConfirmedOverlap(lecturerId, lockedAppt.scheduledAt)
     activate InterDB
-    InterDB --> Coord : savedAppt
+    InterDB --> Coord : hasOverlap
     deactivate InterDB
-    Coord -> ISched : scheduleAppointmentReminder(savedAppt)
-    activate ISched
-    note right of ISched : Reminder 30m before scheduledAt
-    ISched --> Coord : reminderScheduled
-    deactivate ISched
-    Coord -> INotif : sendUserNotification(studentAccount, confirmedApptNotif)
-    activate INotif
-    INotif --> Coord : outboxSaved
-    deactivate INotif
-    Coord --> Api : savedAppt
-    deactivate Coord
-    Api --> SecFilter : HTTP 200 OK (AppointmentDTO)
-    deactivate Api
+    alt hasOverlap
+      Coord --> Api : throw ScheduleConflictException
+      Api --> SecFilter : HTTP 409 Conflict
+    else No conflict
+      Coord -> InterDB : saveAppointment(confirmedAppt)
+      activate InterDB
+      InterDB --> Coord : savedAppt
+      deactivate InterDB
+      Coord -> ISched : scheduleAppointmentReminder(savedAppt)
+      activate ISched
+      note right of ISched : Reminder 30m before scheduledAt (same TX)
+      ISched --> Coord : void
+      deactivate ISched
+      Coord -> INotif : sendUserNotification(studentAccount, confirmedApptNotif)
+      activate INotif
+      INotif --> Coord : void
+      deactivate INotif
+      Coord --> Api : savedAppt
+      deactivate Coord
+      Api --> SecFilter : HTTP 200 OK (AppointmentDTO)
+      deactivate Api
+    end
   end
   SecFilter --> Form : response
   deactivate SecFilter
-else [Reject or Cancel with mandatory reason]
+else Reject (PENDING -> REJECTED)
   Form -> SecFilter : POST /api/appointments/{id}/reject (RejectReasonDTO + Cookie + CSRF)
   activate SecFilter
   SecFilter -> TokenStore : validate(opaqueToken)
@@ -1401,32 +1449,74 @@ else [Reject or Cancel with mandatory reason]
   activate Api
   Api -> Coord : rejectAppointment(lecturerId, appointmentId, req.reason)
   activate Coord
-  alt [Reason is blank]
+  alt Reason blank
     Coord --> Api : throw ValidationException
     Api --> SecFilter : HTTP 422 Unprocessable Entity
-  else [Valid reason & authorized]
-    Coord -> InterDB : findAppointmentById(appointmentId)
+  else Non-blank reason
+    Coord -> InterDB : findAppointmentByIdForUpdate(appointmentId)
     activate InterDB
-    InterDB --> Coord : appt
+    InterDB --> Coord : lockedAppt
     deactivate InterDB
-    Coord -> InterDB : saveAppointment(rejectedOrCancelledAppt)
+    alt lockedAppt.status != PENDING
+      Coord --> Api : throw IllegalStateConflictException
+      Api --> SecFilter : HTTP 409 Conflict
+    else Authorized & PENDING
+      Coord -> InterDB : saveAppointment(rejectedAppt)
+      activate InterDB
+      InterDB --> Coord : savedAppt
+      deactivate InterDB
+      Coord -> INotif : sendUserNotification(studentAccount, rejectedApptNotif)
+      activate INotif
+      INotif --> Coord : void
+      deactivate INotif
+      Coord --> Api : savedAppt
+      deactivate Coord
+      Api --> SecFilter : HTTP 200 OK (AppointmentDTO)
+      deactivate Api
+    end
+  end
+  SecFilter --> Form : response
+  deactivate SecFilter
+else Cancel (CONFIRMED -> CANCELLED)
+  Form -> SecFilter : POST /api/appointments/{id}/cancel (CancelReasonDTO + Cookie + CSRF)
+  activate SecFilter
+  SecFilter -> TokenStore : validate(opaqueToken)
+  activate TokenStore
+  TokenStore --> SecFilter : sessionContext(lecturerId, LECTURER)
+  deactivate TokenStore
+  SecFilter -> Api : postCancel(appointmentId, req)
+  activate Api
+  Api -> Coord : cancelAppointment(lecturerId, appointmentId, req.reason)
+  activate Coord
+  alt Reason blank
+    Coord --> Api : throw ValidationException
+    Api --> SecFilter : HTTP 422 Unprocessable Entity
+  else Non-blank reason
+    Coord -> InterDB : findAppointmentByIdForUpdate(appointmentId)
     activate InterDB
-    InterDB --> Coord : savedAppt
+    InterDB --> Coord : lockedAppt
     deactivate InterDB
-    opt [appt.status == CONFIRMED]
+    alt lockedAppt.status != CONFIRMED
+      Coord --> Api : throw IllegalStateConflictException
+      Api --> SecFilter : HTTP 409 Conflict
+    else Authorized & CONFIRMED
+      Coord -> InterDB : saveAppointment(cancelledAppt)
+      activate InterDB
+      InterDB --> Coord : savedAppt
+      deactivate InterDB
       Coord -> ISched : cancelAppointmentReminder(savedAppt)
       activate ISched
-      ISched --> Coord : reminderCancelled
+      ISched --> Coord : void
       deactivate ISched
+      Coord -> INotif : sendUserNotification(studentAccount, cancelledApptNotif)
+      activate INotif
+      INotif --> Coord : void
+      deactivate INotif
+      Coord --> Api : savedAppt
+      deactivate Coord
+      Api --> SecFilter : HTTP 200 OK (AppointmentDTO)
+      deactivate Api
     end
-    Coord -> INotif : sendUserNotification(studentAccount, rejectedApptNotif)
-    activate INotif
-    INotif --> Coord : outboxSaved
-    deactivate INotif
-    Coord --> Api : savedAppt
-    deactivate Coord
-    Api --> SecFilter : HTTP 200 OK (AppointmentDTO)
-    deactivate Api
   end
   SecFilter --> Form : response
   deactivate SecFilter
@@ -1445,15 +1535,14 @@ skinparam shadowing false
 class AppointmentManagementForm {
   (from Presentation)
   --
-  +confirmAppointment(appointmentId : String) : void
-  +rejectAppointment(appointmentId : String, reason : String) : void
-  +cancelAppointment(appointmentId : String, reason : String) : void
+  +decideAppointment(appointmentId : String, action : AppointmentActionEnum, reason : String) : void
+  +displayOutcome() : void
 }
 
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -1483,7 +1572,8 @@ class AppointmentCoordinator {
 class InteractionDB {
   (from Business Services::Persistence)
   --
-  +findAppointmentById(appointmentId : String) : Appointment
+  +findAppointmentByIdForUpdate(appointmentId : String) : Appointment
+  +existsConfirmedOverlap(lecturerId : String, scheduledAt : DateTime) : boolean
   +findAppointmentsByLecturerAndStatus(lecturerId : String, status : AppointmentStatusEnum) : List<Appointment>
   +saveAppointment(appointment : Appointment) : Appointment
 }
@@ -1511,9 +1601,9 @@ interface INotificationSystem <<Interface>> {
   +sendUserNotification(recipient : Account, notification : Notification) : void
 }
 
-AppointmentManagementForm "1" ..> "1" SecurityFilterChain
+AppointmentManagementForm ..> AppointmentApiController : HTTPS/JSON
+AppointmentApiController ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" AppointmentApiController
 AppointmentApiController "1" --> "1" AppointmentCoordinator
 AppointmentCoordinator "1" --> "1" InteractionDB
 AppointmentCoordinator ..> IBackgroundJobSchedulerSystem
@@ -1521,7 +1611,6 @@ AppointmentCoordinator ..> INotificationSystem
 InteractionDB "1" --> "0..*" Appointment
 @enduml
 ```
-
 ---
 
 ## 2.19. Quản lý người dùng (UC 2.19) — *UC Trọng tâm Thu hồi Phiên tức thời & Đóng SSE (`R-04`, `R-12`, `A3`)*
@@ -1548,7 +1637,7 @@ participant ":Account" as Acc
 participant ":IAuditLogSystem" as IAudit
 participant ":INotificationSystem" as INotif
 
-alt [Update RBAC roles]
+alt Update RBAC roles
   A -> Form : updateAccountRoles(accountId, roleIds)
   activate Form
   Form -> Mgr : updateRoles(adminId, accountId, roleIds)
@@ -1563,11 +1652,11 @@ alt [Update RBAC roles]
   deactivate IAudit
   Mgr -> INotif : sendUserNotification(updatedAccount, roleUpdatedNotif)
   activate INotif
-  INotif --> Mgr : outboxSaved
+  INotif --> Mgr : void
   deactivate INotif
   Mgr --> Form : updatedAccount
   deactivate Mgr
-else [Lock or Unlock account]
+else Lock or Unlock account
   A -> Form : lockOrUnlockAccount(accountId, lockFlag, reason)
   Form -> Mgr : lockAccount(adminId, accountId, reason)
   activate Mgr
@@ -1581,7 +1670,7 @@ else [Lock or Unlock account]
   deactivate IAudit
   Mgr -> INotif : sendUserNotification(lockedAccount, accountStatusNotif)
   activate INotif
-  INotif --> Mgr : outboxSaved
+  INotif --> Mgr : void
   deactivate INotif
   Mgr --> Form : lockedAccount
   deactivate Mgr
@@ -1608,7 +1697,7 @@ class UserAccountManagementForm {
 class UserAccountManager {
   (from Application::Admin Activities)
   --
-  +listAccounts(filter : AccountFilterDTO, page : PageRequest) : Page<AccountSummaryDTO>
+  +listAccounts(filter : AccountFilter, page : PageRequest) : Page<AccountSummaryDTO>
   +updateRoles(adminId : String, accountId : String, roleIds : List<String>) : Account
   +lockAccount(adminId : String, accountId : String, reason : String) : Account
   +unlockAccount(adminId : String, accountId : String, reason : String) : Account
@@ -1689,7 +1778,7 @@ deactivate IAudit
 Mgr -> TokenStore : revokeByAccountId(accountId)
 activate TokenStore
 note right of TokenStore : Invoked AFTER DB commit:\nDeletes MySQL session rows &\nsignals SSE Publisher to close SseEmitters
-TokenStore --> Mgr : sessionsRevoked
+TokenStore --> Mgr : void
 deactivate TokenStore
 Mgr --> SecFilter : lockedAccount
 deactivate Mgr
@@ -1716,7 +1805,7 @@ class UserAccountManagementForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -1739,9 +1828,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-UserAccountManagementForm "1" --> "1" SecurityFilterChain
+UserAccountManagementForm "1" --> "1" UserAccountManager
+UserAccountManager ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" UserAccountManager
 UserAccountManager "1" --> "1" SessionTokenStore
 UserAccountManager ..> IAuditLogSystem
 @enduml
@@ -1783,12 +1872,12 @@ IAudit --> Mgr : auditLog
 deactivate IAudit
 Mgr -> INotif : sendUserNotification(savedAccount, accountLockedNotif)
 activate INotif
-INotif --> Mgr : outboxSaved
+INotif --> Mgr : void
 deactivate INotif
 note right of Mgr : Transaction COMMIT succeeds -> trigger afterCommit hook
 Mgr -> TokenStore : revokeByAccountId(accountId)
 activate TokenStore
-TokenStore --> Mgr : sessionsAndSseClosed
+TokenStore --> Mgr : void
 deactivate TokenStore
 Mgr --> Form : savedAccount
 deactivate Mgr
@@ -1819,7 +1908,7 @@ class UserAccountManager {
 class UserDB {
   (from Business Services::Persistence)
   --
-  +findAccountsByFilter(filter : AccountFilterDTO, page : PageRequest) : Page<Account>
+  +findAccountsByFilter(filter : AccountFilter, page : PageRequest) : Page<Account>
   +findByIdForUpdate(accountId : String) : Account
   +saveAccountAndRoles(account : Account, roles : List<AccountRole>) : Account
   +updateAccountStatus(account : Account) : Account
@@ -1897,7 +1986,7 @@ class UserAccountManagementForm {
 class UserAccountApiController {
   (from Application::Web API)
   --
-  +getAccounts(filter : AccountFilterDTO, page : PageRequest) : ResponseEntity<Page<AccountSummaryDTO>>
+  +getAccounts(filter : AccountFilter, page : PageRequest) : ResponseEntity<Page<AccountSummaryDTO>>
   +putAccountRoles(accountId : String, req : RoleUpdateDTO) : ResponseEntity<AccountSummaryDTO>
   +postLockAccount(accountId : String, req : LockReasonDTO) : ResponseEntity<AccountSummaryDTO>
   +postUnlockAccount(accountId : String, req : LockReasonDTO) : ResponseEntity<AccountSummaryDTO>
@@ -1906,24 +1995,29 @@ class UserAccountApiController {
 class UserAccountManager {
   (from Application::Admin Activities)
   --
-  +listAccounts(filter : AccountFilterDTO, page : PageRequest) : Page<AccountSummaryDTO>
+  +listAccounts(filter : AccountFilter, page : PageRequest) : Page<AccountSummaryDTO>
   +updateRoles(adminId : String, accountId : String, roleIds : List<String>) : Account
   +lockAccount(adminId : String, accountId : String, reason : String) : Account
   +unlockAccount(adminId : String, accountId : String, reason : String) : Account
 }
 
-UserAccountManagementForm "1" ..> "1" UserAccountApiController : HTTPS/JSON (Fetch API)
+UserAccountManagementForm ..> UserAccountApiController : HTTPS/JSON (Fetch API)
 UserAccountApiController "1" --> "1" UserAccountManager
 @enduml
 ```
 
 ### 2.19.5. Bước 5 — Thiết kế cuối cùng tích hợp tất cả (`Final Integrated Design` — UC 2.19)
 
-**Tinh chỉnh mô tả luồng sự kiện mức thiết kế:**
-1. Quản trị viên gửi `PUT /api/admin/accounts/{id}/roles` hoặc `POST /api/admin/accounts/{id}/lock` (Cookie + CSRF) qua `SecurityFilterChain` → `UserAccountApiController` → `UserAccountManager`.
-2. Kiểm tra `@PreAuthorize("hasRole('ADMIN')")`, cấm tự khóa chính mình (trả `422`), yêu cầu lý do bắt buộc khi khóa/mở khóa (trống trả `422`).
-3. Trong `@Transactional`: khóa bản ghi `Account` (`UserDB.findByIdForUpdate`), cập nhật vai trò (`UserDB.saveAccountAndRoles` với `UNIQUE(accountId, roleId)`) hoặc trạng thái `LOCKED`/`ACTIVE` (`UserDB.updateAccountStatus`, tuyệt đối bảo toàn dữ liệu lịch sử), ghi `IAuditLogSystem` (giá trị trước/sau) và gửi `INotificationSystem.sendUserNotification` (Outbox) cùng commit.
-4. **Sau khi giao dịch commit (`afterCommit`):** gọi `SessionTokenStore.revokeByAccountId(accountId)` xóa toàn bộ phiên của tài khoản trên MySQL và phát tín hiệu để SSE Publisher đóng (`complete`) ngay mọi `SseEmitter` đang mở của tài khoản đó (`HTTP 401` cho mọi yêu cầu tiếp theo) → trả `HTTP 200 OK (AccountSummaryDTO)`.
+**Tinh chỉnh mô tả luồng sự kiện mức thiết kế (đủ nhánh Update Roles / Lock / Unlock & đóng hoàn toàn khoảng trống thu hồi phiên):**
+1. Quản trị viên tra cứu danh sách (`GET /api/admin/accounts`, `AccountFilter` → `Page<Account>` → `Page<AccountSummaryDTO>`) và gửi `PUT /api/admin/accounts/{id}/roles`, `POST /api/admin/accounts/{id}/lock` hoặc `POST /api/admin/accounts/{id}/unlock` (Cookie + CSRF) qua mẫu `Protected HTTP Request` → `UserAccountApiController` → `UserAccountManager`.
+2. Kiểm tra `@PreAuthorize("hasRole('ADMIN')")`, cấm tự khóa chính mình (`adminId == accountId`, trả `422`), yêu cầu lý do bắt buộc khi khóa/mở khóa (`422`).
+3. Trong `@Transactional`:
+   - Khóa bản ghi tài khoản `UserDB.findByIdForUpdate(accountId)`.
+   - **Kiểm tra nguyên tử bảo vệ Quản trị viên duy nhất (`UserDB.countActiveAdmins()`):** nếu thao tác gỡ vai trò `ADMIN` hoặc khóa một tài khoản đang là `ADMIN` hoạt động cuối cùng (`countActiveAdmins() <= 1`) → từ chối ngay (`422 Unprocessable Entity`), tuyệt đối không để hệ thống mất toàn bộ quyền quản trị.
+   - Cập nhật `AccountRole` (`UNIQUE(accountId, roleId)`) hoặc trạng thái `LOCKED`/`ACTIVE` (`UserDB.updateAccountStatus`, bảo toàn 100% dữ liệu lịch sử).
+   - **Thu hồi phiên trong cùng giao dịch DB (`SessionTokenStore.revokeDbSessionsInTx(accountId)`):** xóa/vô hiệu hóa toàn bộ bản ghi phiên của tài khoản trên bảng phiên MySQL **ngay trong cùng giao dịch cập nhật quyền/trạng thái** (đóng hoàn toàn khoảng trống bảo mật nếu tiến trình JVM dừng đột ngột ngay sau commit!).
+   - Ghi `IAuditLogSystem` (giá trị trước/sau) và gửi `INotificationSystem.sendUserNotification` (Outbox) cùng commit.
+4. **Sau khi giao dịch commit (`TransactionSynchronization.afterCommit`):** gọi `SessionTokenStore.notifyCloseSseConnections(accountId)` để đóng ngay mọi `SseEmitter` đang mở của tài khoản đó (bọc xử lý lỗi an toàn để không làm hỏng phản hồi HTTP; kể cả callback gặp lỗi, phiên DB đã bị vô hiệu 100% và cơ chế kiểm tra phiên trước mỗi lần đẩy SSE sẽ tự đóng kết nối ở nhịp kế tiếp) → trả `HTTP 200 OK (AccountSummaryDTO)`.
 
 ```plantuml
 @startuml
@@ -1941,7 +2035,7 @@ participant ":UserDB" as UserDB
 participant ":IAuditLogSystem" as IAudit
 participant ":INotificationSystem" as INotif
 
-alt [Update RBAC roles]
+alt Update RBAC roles
   A -> Form : updateAccountRoles(accountId, roleIds)
   activate Form
   Form -> SecFilter : PUT /api/admin/accounts/{id}/roles (RoleUpdateDTO + Cookie + CSRF)
@@ -1957,33 +2051,47 @@ alt [Update RBAC roles]
   note right of Mgr : @PreAuthorize("hasRole('ADMIN')")\n@Transactional (REQUIRED)
   Mgr -> UserDB : findByIdForUpdate(accountId)
   activate UserDB
-  UserDB --> Mgr : account
+  UserDB --> Mgr : lockedAccount
   deactivate UserDB
-  Mgr -> UserDB : saveAccountAndRoles(account, newAccountRoles)
+  Mgr -> UserDB : countActiveAdmins()
   activate UserDB
-  note right of UserDB : UNIQUE(accountId, roleId)
-  UserDB --> Mgr : savedAccount
+  UserDB --> Mgr : activeAdminCount
   deactivate UserDB
-  Mgr -> IAudit : recordImmutableLog(roleChangeEvent)
-  activate IAudit
-  IAudit --> Mgr : auditLog
-  deactivate IAudit
-  Mgr -> INotif : sendUserNotification(savedAccount, roleUpdatedNotif)
-  activate INotif
-  INotif --> Mgr : outboxSaved
-  deactivate INotif
-  note right of Mgr : After DB COMMIT -> revoke sessions & close SSE
-  Mgr -> TokenStore : revokeByAccountId(accountId)
-  activate TokenStore
-  TokenStore --> Mgr : sessionsAndSseClosed
-  deactivate TokenStore
-  Mgr --> Api : savedAccount
-  deactivate Mgr
-  Api --> SecFilter : HTTP 200 OK (AccountSummaryDTO)
-  deactivate Api
+  alt Removing ADMIN role from the last active ADMIN
+    Mgr --> Api : throw LastAdminProtectionException
+    Api --> SecFilter : HTTP 422 Unprocessable Entity (ErrorDTO)
+  else Valid role change
+    Mgr -> UserDB : saveAccountAndRoles(lockedAccount, newAccountRoles)
+    activate UserDB
+    note right of UserDB : UNIQUE(accountId, roleId)
+    UserDB --> Mgr : savedAccount
+    deactivate UserDB
+    Mgr -> TokenStore : revokeDbSessionsInTx(accountId)
+    activate TokenStore
+    note right of TokenStore : Same DB TX -> zero gap on crash
+    TokenStore --> Mgr : void
+    deactivate TokenStore
+    Mgr -> IAudit : recordImmutableLog(roleChangeEvent)
+    activate IAudit
+    IAudit --> Mgr : auditLog
+    deactivate IAudit
+    Mgr -> INotif : sendUserNotification(savedAccount, roleUpdatedNotif)
+    activate INotif
+    INotif --> Mgr : void
+    deactivate INotif
+    note right of Mgr : After DB COMMIT (safe try/catch callback)
+    Mgr -> TokenStore : notifyCloseSseConnections(accountId)
+    activate TokenStore
+    TokenStore --> Mgr : void
+    deactivate TokenStore
+    Mgr --> Api : savedAccount
+    deactivate Mgr
+    Api --> SecFilter : HTTP 200 OK (AccountSummaryDTO)
+    deactivate Api
+  end
   SecFilter --> Form : response
   deactivate SecFilter
-else [Lock account]
+else Lock account
   A -> Form : lockAccount(accountId, reason)
   Form -> SecFilter : POST /api/admin/accounts/{id}/lock (LockReasonDTO + Cookie + CSRF)
   activate SecFilter
@@ -1995,33 +2103,87 @@ else [Lock account]
   activate Api
   Api -> Mgr : lockAccount(adminId, accountId, req.reason)
   activate Mgr
-  alt [Self-lock OR blank reason]
+  alt Self-lock OR blank reason
     Mgr --> Api : throw ValidationException
     Api --> SecFilter : HTTP 422 Unprocessable Entity (ErrorDTO)
-  else [Valid lock]
+  else Eligible lock request
     note right of Mgr : @Transactional (REQUIRED)
     Mgr -> UserDB : findByIdForUpdate(accountId)
     activate UserDB
-    UserDB --> Mgr : account
+    UserDB --> Mgr : lockedAccount
     deactivate UserDB
-    Mgr -> UserDB : updateAccountStatus(lockedAccount)
+    Mgr -> UserDB : countActiveAdmins()
     activate UserDB
-    note right of UserDB : Preserve all historical research & audit records
+    UserDB --> Mgr : activeAdminCount
+    deactivate UserDB
+    alt Target is the last active ADMIN
+      Mgr --> Api : throw LastAdminProtectionException
+      Api --> SecFilter : HTTP 422 Unprocessable Entity (ErrorDTO)
+    else Safe to lock
+      Mgr -> UserDB : updateAccountStatus(accountSetLocked)
+      activate UserDB
+      note right of UserDB : Preserve all historical research & audit records
+      UserDB --> Mgr : savedAccount
+      deactivate UserDB
+      Mgr -> TokenStore : revokeDbSessionsInTx(accountId)
+      activate TokenStore
+      note right of TokenStore : Revoke MySQL session rows inside same TX
+      TokenStore --> Mgr : void
+      deactivate TokenStore
+      Mgr -> IAudit : recordImmutableLog(accountLockEvent)
+      activate IAudit
+      IAudit --> Mgr : auditLog
+      deactivate IAudit
+      Mgr -> INotif : sendUserNotification(savedAccount, accountLockedNotif)
+      activate INotif
+      INotif --> Mgr : void
+      deactivate INotif
+      note right of Mgr : After DB COMMIT -> close active SseEmitters
+      Mgr -> TokenStore : notifyCloseSseConnections(accountId)
+      activate TokenStore
+      TokenStore --> Mgr : void
+      deactivate TokenStore
+      Mgr --> Api : savedAccount
+      deactivate Mgr
+      Api --> SecFilter : HTTP 200 OK (AccountSummaryDTO)
+      deactivate Api
+    end
+  end
+  SecFilter --> Form : response
+  deactivate SecFilter
+else Unlock account
+  A -> Form : unlockAccount(accountId, reason)
+  Form -> SecFilter : POST /api/admin/accounts/{id}/unlock (LockReasonDTO + Cookie + CSRF)
+  activate SecFilter
+  SecFilter -> TokenStore : validate(opaqueToken)
+  activate TokenStore
+  TokenStore --> SecFilter : sessionContext(adminId, ADMIN)
+  deactivate TokenStore
+  SecFilter -> Api : postUnlockAccount(accountId, req)
+  activate Api
+  Api -> Mgr : unlockAccount(adminId, accountId, req.reason)
+  activate Mgr
+  alt Blank reason
+    Mgr --> Api : throw ValidationException
+    Api --> SecFilter : HTTP 422 Unprocessable Entity (ErrorDTO)
+  else Valid unlock
+    note right of Mgr : @Transactional (REQUIRED)
+    Mgr -> UserDB : findByIdForUpdate(accountId)
+    activate UserDB
+    UserDB --> Mgr : lockedAccount
+    deactivate UserDB
+    Mgr -> UserDB : updateAccountStatus(accountSetActiveAndResetFails)
+    activate UserDB
     UserDB --> Mgr : savedAccount
     deactivate UserDB
-    Mgr -> IAudit : recordImmutableLog(accountLockEvent)
+    Mgr -> IAudit : recordImmutableLog(accountUnlockEvent)
     activate IAudit
     IAudit --> Mgr : auditLog
     deactivate IAudit
-    Mgr -> INotif : sendUserNotification(savedAccount, accountLockedNotif)
+    Mgr -> INotif : sendUserNotification(savedAccount, accountUnlockedNotif)
     activate INotif
-    INotif --> Mgr : outboxSaved
+    INotif --> Mgr : void
     deactivate INotif
-    note right of Mgr : After DB COMMIT -> revoke sessions & close SSE
-    Mgr -> TokenStore : revokeByAccountId(accountId)
-    activate TokenStore
-    TokenStore --> Mgr : sessionsAndSseClosed
-    deactivate TokenStore
     Mgr --> Api : savedAccount
     deactivate Mgr
     Api --> SecFilter : HTTP 200 OK (AccountSummaryDTO)
@@ -2047,25 +2209,27 @@ class UserAccountManagementForm {
   +updateAccountRoles(accountId : String, roleIds : List<String>) : void
   +lockAccount(accountId : String, reason : String) : void
   +unlockAccount(accountId : String, reason : String) : void
+  +displayOutcome() : void
 }
 
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
   (from Middleware::Security Framework)
   --
   +validate(token : String) : SessionContext
-  +revokeByAccountId(accountId : String) : void
+  +revokeDbSessionsInTx(accountId : String) : void
+  +notifyCloseSseConnections(accountId : String) : void
 }
 
 class UserAccountApiController {
   (from Application::Web API)
   --
-  +getAccounts(filter : AccountFilterDTO, page : PageRequest) : ResponseEntity<Page<AccountSummaryDTO>>
+  +getAccounts(filter : AccountFilterQueryDTO, page : PageRequest) : ResponseEntity<Page<AccountSummaryDTO>>
   +putAccountRoles(accountId : String, req : RoleUpdateDTO) : ResponseEntity<AccountSummaryDTO>
   +postLockAccount(accountId : String, req : LockReasonDTO) : ResponseEntity<AccountSummaryDTO>
   +postUnlockAccount(accountId : String, req : LockReasonDTO) : ResponseEntity<AccountSummaryDTO>
@@ -2074,7 +2238,7 @@ class UserAccountApiController {
 class UserAccountManager {
   (from Application::Admin Activities)
   --
-  +listAccounts(filter : AccountFilterDTO, page : PageRequest) : Page<AccountSummaryDTO>
+  +listAccounts(filter : AccountFilter, page : PageRequest) : Page<AccountSummaryDTO>
   +updateRoles(adminId : String, accountId : String, roleIds : List<String>) : Account
   +lockAccount(adminId : String, accountId : String, reason : String) : Account
   +unlockAccount(adminId : String, accountId : String, reason : String) : Account
@@ -2083,8 +2247,9 @@ class UserAccountManager {
 class UserDB {
   (from Business Services::Persistence)
   --
-  +findAccountsByFilter(filter : AccountFilterDTO, page : PageRequest) : Page<Account>
+  +findAccountsByFilter(filter : AccountFilter, page : PageRequest) : Page<Account>
   +findByIdForUpdate(accountId : String) : Account
+  +countActiveAdmins() : long
   +saveAccountAndRoles(account : Account, roles : List<AccountRole>) : Account
   +updateAccountStatus(account : Account) : Account
 }
@@ -2120,9 +2285,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-UserAccountManagementForm "1" ..> "1" SecurityFilterChain
+UserAccountManagementForm ..> UserAccountApiController : HTTPS/JSON
+UserAccountApiController ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" UserAccountApiController
 UserAccountApiController "1" --> "1" UserAccountManager
 UserAccountManager "1" --> "1" UserDB
 UserAccountManager "1" --> "1" SessionTokenStore

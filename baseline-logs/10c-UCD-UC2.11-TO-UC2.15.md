@@ -31,7 +31,7 @@ participant ":EvaluationRecord" as Eval
 participant ":ResearchTopic" as Topic
 participant ":IAuditLogSystem" as IAudit
 
-opt [Download final report & products]
+opt Download final report & products
   C -> Form : downloadDefenseReport(topicId, fileId)
   activate Form
   Form -> Mgr : downloadDefenseReport(memberId, topicId, fileId)
@@ -56,7 +56,7 @@ Mgr -> IAudit : recordImmutableLog(defenseScoreEvent)
 activate IAudit
 IAudit --> Mgr : auditLog
 deactivate IAudit
-opt [100% assigned council members completed]
+opt 100% assigned council members completed
   Mgr -> Topic : finalizeDefenseScore(averageScore)
   activate Topic
   Topic --> Mgr : evaluatedTopic
@@ -154,14 +154,14 @@ deactivate TokenStore
 SecFilter -> Mgr : submitDefenseEvaluation(memberId, topicId, dto)
 activate Mgr
 Mgr -> Mgr : verifyMemberAssignedToDefenseCouncil(memberId, topicId)
-alt [Not assigned to this defense council]
+alt Not assigned to this defense council
   Mgr -> IAudit : recordImmutableLog(forbiddenEvalEvent)
   activate IAudit
   note right of IAudit : REQUIRES_NEW
   IAudit --> Mgr : auditLog
   deactivate IAudit
   Mgr --> SecFilter : error403Forbidden
-else [Authorized council member]
+else Authorized council member
   Mgr --> SecFilter : evaluationRecord
   deactivate Mgr
 end
@@ -187,7 +187,7 @@ class DefenseEvaluationForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -209,9 +209,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-DefenseEvaluationForm "1" --> "1" SecurityFilterChain
+DefenseEvaluationForm "1" --> "1" CouncilEvaluationManager
+CouncilEvaluationManager ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" CouncilEvaluationManager
 CouncilEvaluationManager ..> IAuditLogSystem
 @enduml
 ```
@@ -248,7 +248,7 @@ deactivate EvalDB
 Mgr -> EvalDB : saveScoreWithVersionCheck(evaluationRecord)
 activate EvalDB
 note right of EvalDB : UNIQUE(round, topicId, evaluatorId)\n+ @Version optimistic check
-alt [Version matches & valid]
+alt Version matches & valid
   EvalDB --> Mgr : savedRecord
   deactivate EvalDB
   Mgr -> IAudit : recordImmutableLog(defenseScoreEvent)
@@ -259,7 +259,7 @@ alt [Version matches & valid]
   activate EvalDB
   EvalDB --> Mgr : allSubmittedScores
   deactivate EvalDB
-  opt [allSubmittedScores.size() == roundState.totalAssignedMembers]
+  opt allSubmittedScores.size() == roundState.totalAssignedMembers
     Mgr -> TopicDB : saveTopic(topicWithFinalDefenseScoreAndEvaluated)
     activate TopicDB
     note right of TopicDB : Hidden from students until resultPublishDate
@@ -271,7 +271,7 @@ alt [Version matches & valid]
     deactivate IAudit
   end
   Mgr --> Form : savedRecord
-else [OptimisticLockException — stale @Version]
+else OptimisticLockException — stale @Version
   EvalDB --> Mgr : throw OptimisticLockConflictException
   Mgr --> Form : conflictReloadRequired
 end
@@ -405,7 +405,7 @@ class CouncilEvaluationManager {
   +submitDefenseEvaluation(councilMemberId : String, topicId : String, dto : EvaluationInputDTO) : EvaluationRecord
 }
 
-DefenseEvaluationForm "1" ..> "1" EvaluationApiController : HTTPS/JSON (Fetch API)
+DefenseEvaluationForm ..> EvaluationApiController : HTTPS/JSON (Fetch API)
 EvaluationApiController "1" --> "1" CouncilEvaluationManager
 @enduml
 ```
@@ -413,8 +413,13 @@ EvaluationApiController "1" --> "1" CouncilEvaluationManager
 ### 2.11.5. Bước 5 — Thiết kế cuối cùng tích hợp tất cả (`Final Integrated Design` — UC 2.11)
 
 **Tinh chỉnh mô tả luồng sự kiện mức thiết kế:**
-1. **Tải báo cáo cuối kỳ (`GET /api/evaluations/topics/{topicId}/files/{fileId}`):** Xác thực phiên, kiểm tra phân công hội đồng, tải tệp qua `IFileSecurityAndStorageSystem.retrieveAttachment(fileId)` (trả `403`/`404` nếu không có quyền hoặc tệp không `CLEAN` theo `B4`).
-2. **Ghi điểm nghiệm thu (`PUT /api/evaluations/topics/{topicId}`, CSRF):** Xác thực `@PreAuthorize("hasRole('COUNCIL_MEMBER')")` + phân công hợp lệ, kiểm tra điểm `0..10` và có nhận xét → trong `@Transactional`: `EvaluationDB.lockEvaluationRound(topicId)` → `EvaluationDB.saveScoreWithVersionCheck` (`UNIQUE` + `@Version`) → ghi `IAuditLogSystem` → nếu đủ **100%** thành viên hội đồng, tính điểm trung bình lưu `ResearchTopic.finalDefenseScore` và chuyển `EVALUATED` qua `ResearchTopicDB.saveTopic` (ẩn điểm với SV trước `resultPublishDate`) + ghi `AuditLog` chốt điểm → trả `HTTP 200 OK` (nếu sai `@Version` trả `HTTP 409 Conflict`).
+1. **Tải báo cáo cuối kỳ (`GET /api/evaluations/topics/{topicId}/files/{fileId}`):** Qua mẫu `Protected HTTP Request`, kiểm tra thành viên thuộc hội đồng nghiệm thu của `topicId` và **`fileId` thực sự thuộc báo cáo cuối của `topicId`** (tránh IDOR), rồi gọi `IFileSecurityAndStorageSystem.retrieveAttachment(fileId)` (trả `403`/`404` theo `B4`; ghi nhận đồng bộ quan hệ `CouncilEvaluationManager ..> IFileSecurityAndStorageSystem` với `DE Bảng 3.3`).
+2. **Ghi điểm nghiệm thu (`PUT /api/evaluations/topics/{topicId}`, CSRF):** Xác thực `@PreAuthorize("hasRole('COUNCIL_MEMBER')")`, kiểm tra điểm `0..10` và có nhận xét → trong `@Transactional`:
+   - **Khóa lượt chấm TRƯỚC (`EvaluationDB.lockEvaluationRound(topicId)`)** để tuần tự hóa đồng bộ với các giám khảo khác và với thao tác điều chỉnh phân công (UC 2.14).
+   - **Đọc lại danh sách phân công (`findAssignmentsByTopicAndRound`) và trạng thái đề tài (`ResearchTopicDB.findTopicById`) ngay dưới khóa**, xác nhận thành viên thuộc phân công hợp lệ và đề tài chưa chốt điểm/chưa hết đợt chấm.
+   - Gọi `EvaluationDB.saveScoreWithVersionCheck(evaluationRecord, dto.version)` (đối chiếu `@Version` theo `dto.version` từ request + ràng buộc `UNIQUE(round, topicId, evaluatorId)` và `flush()` xuống CSDL; lệch phiên bản trả `409 Conflict` để tải lại theo `B2`).
+   - Ghi `IAuditLogSystem.recordImmutableLog(defenseScoreEvent)`.
+   - Đếm số đầu điểm hợp lệ duy nhất (`findScoresByTopicAndRound`); **chỉ khi đạt đúng 100%** tổng số thành viên hợp lệ trong phân công hiện hành mới tính điểm trung bình lưu `ResearchTopic.finalDefenseScore` và chuyển `status = EVALUATED` qua `ResearchTopicDB.saveTopic` (**tuyệt đối không công bố điểm với sinh viên trước `resultPublishDate`**) + ghi `AuditLog` chốt điểm → trả `HTTP 200 OK`.
 
 ```plantuml
 @startuml
@@ -433,7 +438,7 @@ participant ":ResearchTopicDB" as TopicDB
 participant ":IFileSecurityAndStorageSystem" as IFile
 participant ":IAuditLogSystem" as IAudit
 
-opt [Download final report & products]
+opt Download final report & products
   C -> Form : downloadDefenseReport(topicId, fileId)
   activate Form
   Form -> SecFilter : GET /api/evaluations/topics/{topicId}/files/{fileId} (Cookie)
@@ -446,13 +451,18 @@ opt [Download final report & products]
   activate Api
   Api -> Mgr : downloadDefenseReport(memberId, topicId, fileId)
   activate Mgr
+  Mgr -> TopicDB : findReportsByTopic(topicId)
+  activate TopicDB
+  TopicDB --> Mgr : topicReports
+  deactivate TopicDB
+  note right of Mgr : Verify member assigned & fileId belongs to topicId
   Mgr -> IFile : retrieveAttachment(fileId)
   activate IFile
-  alt [Authorized & CLEAN]
+  alt Authorized & fileId linked & CLEAN
     IFile --> Mgr : fileData
     Mgr --> Api : fileData
     Api --> SecFilter : HTTP 200 OK (stream)
-  else [Forbidden or unavailable]
+  else Forbidden or not linked / unavailable
     IFile --> Mgr : throw AccessDeniedOrUnavailableException
     deactivate IFile
     Mgr --> Api : error403Or404
@@ -476,58 +486,69 @@ activate Api
 Api -> Mgr : submitDefenseEvaluation(memberId, topicId, dto)
 activate Mgr
 note right of Mgr : @PreAuthorize("hasRole('COUNCIL_MEMBER')")\n@Transactional (REQUIRED)
-Mgr -> EvalDB : findAssignmentsByTopicAndRound(topicId, INITIAL_DEFENSE)
-activate EvalDB
-EvalDB --> Mgr : assignments
-deactivate EvalDB
-alt [Member not assigned to topic]
-  Mgr -> IAudit : recordImmutableLog(forbiddenEvalEvent)
-  activate IAudit
-  note right of IAudit : REQUIRES_NEW
-  IAudit --> Mgr : auditLog
-  deactivate IAudit
-  Mgr --> Api : throw AccessDeniedException
-  Api --> SecFilter : HTTP 403 Forbidden
-else [Invalid score or empty comment]
+alt Invalid score (not in 0..10) or empty comment
   Mgr --> Api : throw ValidationException
   Api --> SecFilter : HTTP 422 Unprocessable Entity
-else [Valid & authorized]
+else Valid input
   Mgr -> EvalDB : lockEvaluationRound(topicId)
   activate EvalDB
-  note right of EvalDB : SELECT ... FOR UPDATE + refresh
+  note right of EvalDB : Lock round FIRST (SELECT ... FOR UPDATE)\ncoordinated with UC 2.14
   EvalDB --> Mgr : roundState
   deactivate EvalDB
-  Mgr -> EvalDB : saveScoreWithVersionCheck(evaluationRecord)
+  Mgr -> EvalDB : findAssignmentsByTopicAndRound(topicId, INITIAL_DEFENSE)
   activate EvalDB
-  alt [OptimisticLockException — stale @Version]
-    EvalDB --> Mgr : throw OptimisticLockConflictException
-    Mgr --> Api : throw OptimisticLockConflictException
-    Api --> SecFilter : HTTP 409 Conflict (ErrorDTO)
-  else [Saved]
-    EvalDB --> Mgr : savedRecord
-    deactivate EvalDB
-    Mgr -> IAudit : recordImmutableLog(defenseScoreEvent)
+  EvalDB --> Mgr : freshAssignments
+  deactivate EvalDB
+  Mgr -> TopicDB : findTopicById(topicId)
+  activate TopicDB
+  TopicDB --> Mgr : freshTopic
+  deactivate TopicDB
+  alt Member not in freshAssignments
+    Mgr -> IAudit : recordImmutableLog(forbiddenEvalEvent)
     activate IAudit
+    note right of IAudit : REQUIRES_NEW
     IAudit --> Mgr : auditLog
     deactivate IAudit
-    Mgr -> EvalDB : findScoresByTopicAndRound(topicId, INITIAL_DEFENSE)
+    Mgr --> Api : throw AccessDeniedException
+    Api --> SecFilter : HTTP 403 Forbidden
+  else Topic already finalized or ineligible status
+    Mgr --> Api : throw IllegalStateConflictException
+    Api --> SecFilter : HTTP 409 Conflict
+  else Authorized & eligible
+    Mgr -> EvalDB : saveScoreWithVersionCheck(evaluationRecord, dto.version)
     activate EvalDB
-    EvalDB --> Mgr : submittedScores
-    deactivate EvalDB
-    opt [submittedScores.size() == assignments.size()]
-      Mgr -> TopicDB : saveTopic(topicWithFinalDefenseScoreAndEvaluated)
-      activate TopicDB
-      TopicDB --> Mgr : finalizedTopic
-      deactivate TopicDB
-      Mgr -> IAudit : recordImmutableLog(finalizeScoreEvent)
+    note right of EvalDB : Check @Version == dto.version + UNIQUE + flush()
+    alt OptimisticLockException (stale @Version)
+      EvalDB --> Mgr : throw OptimisticLockConflictException
+      Mgr --> Api : throw OptimisticLockConflictException
+      Api --> SecFilter : HTTP 409 Conflict (ErrorDTO)
+    else Saved & flushed
+      EvalDB --> Mgr : savedRecord
+      deactivate EvalDB
+      Mgr -> IAudit : recordImmutableLog(defenseScoreEvent)
       activate IAudit
       IAudit --> Mgr : auditLog
       deactivate IAudit
+      Mgr -> EvalDB : findScoresByTopicAndRound(topicId, INITIAL_DEFENSE)
+      activate EvalDB
+      EvalDB --> Mgr : distinctValidScores
+      deactivate EvalDB
+      opt distinctValidScores.size() == freshAssignments.size()
+        Mgr -> TopicDB : saveTopic(topicWithFinalDefenseScoreAndEvaluated)
+        activate TopicDB
+        note right of TopicDB : Do NOT publish to students before resultPublishDate
+        TopicDB --> Mgr : finalizedTopic
+        deactivate TopicDB
+        Mgr -> IAudit : recordImmutableLog(finalizeScoreEvent)
+        activate IAudit
+        IAudit --> Mgr : auditLog
+        deactivate IAudit
+      end
+      Mgr --> Api : savedRecord
+      deactivate Mgr
+      Api --> SecFilter : HTTP 200 OK (EvaluationRecordDTO)
+      deactivate Api
     end
-    Mgr --> Api : savedRecord
-    deactivate Mgr
-    Api --> SecFilter : HTTP 200 OK (EvaluationRecordDTO)
-    deactivate Api
   end
 end
 SecFilter --> Form : response
@@ -548,12 +569,13 @@ class DefenseEvaluationForm {
   --
   +downloadDefenseReport(topicId : String, fileId : String) : void
   +submitDefenseScore(topicId : String, score : float, comment : String, version : long) : void
+  +displayEvaluationOutcome() : void
 }
 
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -581,15 +603,17 @@ class CouncilEvaluationManager {
 class EvaluationDB {
   (from Business Services::Persistence)
   --
-  +findAssignmentsByTopicAndRound(topicId : String, round : EvaluationRoundEnum) : List<CouncilAssignment>
   +lockEvaluationRound(topicId : String) : EvaluationRoundState
-  +saveScoreWithVersionCheck(record : EvaluationRecord) : EvaluationRecord
+  +findAssignmentsByTopicAndRound(topicId : String, round : EvaluationRoundEnum) : List<CouncilAssignment>
+  +saveScoreWithVersionCheck(record : EvaluationRecord, expectedVersion : long) : EvaluationRecord
   +findScoresByTopicAndRound(topicId : String, round : EvaluationRoundEnum) : List<EvaluationRecord>
 }
 
 class ResearchTopicDB {
   (from Business Services::Persistence)
   --
+  +findTopicById(topicId : String) : ResearchTopic
+  +findReportsByTopic(topicId : String) : List<ProgressReport>
   +saveTopic(topic : ResearchTopic) : ResearchTopic
 }
 
@@ -630,9 +654,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-DefenseEvaluationForm "1" ..> "1" SecurityFilterChain
+DefenseEvaluationForm ..> EvaluationApiController : HTTPS/JSON
+EvaluationApiController ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" EvaluationApiController
 EvaluationApiController "1" --> "1" CouncilEvaluationManager
 CouncilEvaluationManager "1" --> "1" EvaluationDB
 CouncilEvaluationManager "1" --> "1" ResearchTopicDB
@@ -645,7 +669,6 @@ ResearchTopic "1" -- "0..*" CouncilAssignment
 ResearchTopic "1" -- "0..*" EvaluationRecord
 @enduml
 ```
-
 ---
 
 ## 2.12. Phúc khảo (UC 2.12)
@@ -674,7 +697,7 @@ participant ":EvaluationRecord" as Eval
 participant ":IAuditLogSystem" as IAudit
 participant ":INotificationSystem" as INotif
 
-opt [Download appeal evidence file]
+opt Download appeal evidence file
   C -> Form : downloadEvidence(appealId, fileId)
   activate Form
   Form -> Mgr : downloadAppealEvidence(memberId, appealId, fileId)
@@ -706,7 +729,7 @@ IAudit --> Mgr : auditLog
 deactivate IAudit
 Mgr -> INotif : broadcastNotification(studentGroup, finalAppealResultNotif)
 activate INotif
-INotif --> Mgr : outboxSaved
+INotif --> Mgr : void
 deactivate INotif
 Mgr --> Form : resolvedAppeal
 deactivate Mgr
@@ -806,14 +829,14 @@ deactivate TokenStore
 SecFilter -> Mgr : resolveGradeAppeal(memberId, appealId, dto)
 activate Mgr
 Mgr -> Mgr : verifyMemberAssignedToAppealCouncil(memberId, appealId)
-alt [Not assigned to appeal council]
+alt Not assigned to appeal council
   Mgr -> IAudit : recordImmutableLog(forbiddenAppealResolveEvent)
   activate IAudit
   note right of IAudit : REQUIRES_NEW
   IAudit --> Mgr : auditLog
   deactivate IAudit
   Mgr --> SecFilter : error403Forbidden
-else [Authorized appeal council member]
+else Authorized appeal council member
   Mgr --> SecFilter : resolvedAppeal
   deactivate Mgr
 end
@@ -839,7 +862,7 @@ class AppealResolutionForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -861,9 +884,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-AppealResolutionForm "1" --> "1" SecurityFilterChain
+AppealResolutionForm "1" --> "1" GradeAppealManager
+GradeAppealManager ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" GradeAppealManager
 GradeAppealManager ..> IAuditLogSystem
 @enduml
 ```
@@ -894,7 +917,7 @@ Mgr -> EvalDB : findAppealByIdForUpdate(appealId)
 activate EvalDB
 EvalDB --> Mgr : lockedAppeal
 deactivate EvalDB
-alt [lockedAppeal.status == PENDING]
+alt lockedAppeal.status == PENDING
   Mgr -> EvalDB : saveScoreWithVersionCheck(newAppealEvalRecord)
   activate EvalDB
   note right of EvalDB : Insert new EvaluationRecord (round = APPEAL)\nOriginal defense scores remain intact
@@ -914,10 +937,10 @@ alt [lockedAppeal.status == PENDING]
   deactivate IAudit
   Mgr -> INotif : broadcastNotification(studentGroup, finalAppealResultNotif)
   activate INotif
-  INotif --> Mgr : outboxSaved
+  INotif --> Mgr : void
   deactivate INotif
   Mgr --> Form : savedAppeal
-else [Already resolved]
+else Already resolved
   Mgr --> Form : throw IllegalStateConflictException
 end
 deactivate Mgr
@@ -1036,7 +1059,7 @@ class GradeAppealManager {
   +resolveGradeAppeal(councilMemberId : String, appealId : String, dto : AppealResolutionDTO) : GradeAppeal
 }
 
-AppealResolutionForm "1" ..> "1" GradeAppealApiController : HTTPS/JSON (Fetch API)
+AppealResolutionForm ..> GradeAppealApiController : HTTPS/JSON (Fetch API)
 GradeAppealApiController "1" --> "1" GradeAppealManager
 @enduml
 ```
@@ -1044,8 +1067,12 @@ GradeAppealApiController "1" --> "1" GradeAppealManager
 ### 2.12.5. Bước 5 — Thiết kế cuối cùng tích hợp tất cả (`Final Integrated Design` — UC 2.12)
 
 **Tinh chỉnh mô tả luồng sự kiện mức thiết kế:**
-1. Thành viên Hội đồng phúc khảo xem tệp minh chứng qua `GET /api/appeals/{appealId}/evidence/{fileId}` (xác thực phiên, kiểm tra phân công hội đồng phúc khảo, gọi `IFileSecurityAndStorageSystem.retrieveAttachment`, trả `403`/`404` nếu từ chối hoặc tệp không sẵn sàng).
-2. Gửi kết quả phúc khảo `POST /api/appeals/{appealId}/resolve` (Cookie + CSRF): kiểm tra điểm `0..10` và nhận xét bắt buộc → trong `@Transactional`: khóa bi quan `GradeAppeal` (`findAppealByIdForUpdate`), tạo **bản ghi `EvaluationRecord` mới (`round = APPEAL`)** giữ nguyên lịch sử điểm cũ, cập nhật `GradeAppeal → RESOLVED` và `ResearchTopic.finalDefenseScore` / `status = EVALUATED`, ghi `IAuditLogSystem` (điểm trước/sau) và gửi thông báo nhóm sinh viên qua `INotificationSystem.broadcastNotification` → trả `HTTP 200 OK`.
+1. Thành viên Hội đồng phúc khảo xem tệp minh chứng qua `GET /api/appeals/{appealId}/evidence/{fileId}`: xác thực phiên, kiểm tra phân công hội đồng phúc khảo và xác nhận **`fileId == appeal.evidenceFileId`** trước khi gọi `IFileSecurityAndStorageSystem.retrieveAttachment(fileId)` (`403`/`404`).
+2. Gửi kết quả chấm phúc khảo `POST /api/appeals/{appealId}/resolve` (Cookie + CSRF): kiểm tra điểm `0..10` và nhận xét bắt buộc → trong `@Transactional`:
+   - Khóa bản ghi `GradeAppeal` (`EvaluationDB.findAppealByIdForUpdate`) và đọc danh sách phân công Hội đồng phúc khảo (`findAssignmentsByTopicAndRound(lockedAppeal.topicId, APPEAL)`).
+   - Kiểm tra thành viên thuộc hội đồng phúc khảo và đơn ở trạng thái `PENDING` / `IN_REVIEW` (chưa `RESOLVED`).
+   - Lưu **bản ghi `EvaluationRecord` mới (`round = APPEAL`, `UNIQUE(round, topicId, evaluatorId)`)** — bảo toàn nguyên vẹn toàn bộ lịch sử điểm sơ khảo cũ — và ghi `IAuditLogSystem`.
+   - **Quy tắc tổng hợp Hội đồng phúc khảo nhiều thành viên:** Không tự chuyển `RESOLVED` ngay ở lượt chấm đầu tiên nếu hội đồng có nhiều thành viên; chỉ khi số đầu điểm phúc khảo hợp lệ bằng **100%** số thành viên được phân công trong `appealAssignments` mới tính điểm trung bình phúc khảo, chuyển `GradeAppeal → RESOLVED`, cập nhật `ResearchTopic.finalDefenseScore` & `status = EVALUATED`, ghi `AuditLog` chốt phúc khảo và gửi thông báo nhóm sinh viên qua `INotificationSystem.broadcastNotification` → trả `HTTP 200 OK`.
 
 ```plantuml
 @startuml
@@ -1065,7 +1092,7 @@ participant ":IFileSecurityAndStorageSystem" as IFile
 participant ":IAuditLogSystem" as IAudit
 participant ":INotificationSystem" as INotif
 
-opt [Download appeal evidence]
+opt Download appeal evidence
   C -> Form : downloadEvidence(appealId, fileId)
   activate Form
   Form -> SecFilter : GET /api/appeals/{appealId}/evidence/{fileId} (Cookie)
@@ -1078,13 +1105,18 @@ opt [Download appeal evidence]
   activate Api
   Api -> Mgr : downloadAppealEvidence(memberId, appealId, fileId)
   activate Mgr
+  Mgr -> EvalDB : findAppealById(appealId)
+  activate EvalDB
+  EvalDB --> Mgr : appeal
+  deactivate EvalDB
+  note right of Mgr : Verify member assigned & fileId == appeal.evidenceFileId
   Mgr -> IFile : retrieveAttachment(fileId)
   activate IFile
-  alt [Authorized & CLEAN]
+  alt Authorized & fileId linked & CLEAN
     IFile --> Mgr : fileData
     Mgr --> Api : fileData
     Api --> SecFilter : HTTP 200 OK (stream)
-  else [Forbidden or unavailable]
+  else Forbidden or not linked / unavailable
     IFile --> Mgr : throw AccessDeniedOrUnavailableException
     deactivate IFile
     Mgr --> Api : error403Or404
@@ -1116,7 +1148,7 @@ Mgr -> EvalDB : findAssignmentsByTopicAndRound(lockedAppeal.topicId, APPEAL)
 activate EvalDB
 EvalDB --> Mgr : appealAssignments
 deactivate EvalDB
-alt [Member not assigned to appeal council]
+alt Member not assigned to appeal council
   Mgr -> IAudit : recordImmutableLog(forbiddenAppealResolveEvent)
   activate IAudit
   note right of IAudit : REQUIRES_NEW
@@ -1124,33 +1156,49 @@ alt [Member not assigned to appeal council]
   deactivate IAudit
   Mgr --> Api : throw AccessDeniedException
   Api --> SecFilter : HTTP 403 Forbidden
-else [Invalid score or empty comment]
+else Invalid score or empty comment
   Mgr --> Api : throw ValidationException
   Api --> SecFilter : HTTP 422 Unprocessable Entity
-else [lockedAppeal.status != PENDING]
+else lockedAppeal.status == RESOLVED
   Mgr --> Api : throw IllegalStateConflictException
   Api --> SecFilter : HTTP 409 Conflict
-else [Valid resolution]
-  Mgr -> EvalDB : saveScoreWithVersionCheck(newAppealEvalRecord)
+else Valid appeal member score
+  Mgr -> EvalDB : saveScoreWithVersionCheck(newAppealEvalRecord, dto.version)
   activate EvalDB
+  note right of EvalDB : Insert new EvaluationRecord (round = APPEAL)\nPreserve all initial defense records
   EvalDB --> Mgr : savedEvalRecord
   deactivate EvalDB
-  Mgr -> EvalDB : saveGradeAppeal(resolvedAppeal)
-  activate EvalDB
-  EvalDB --> Mgr : savedAppeal
-  deactivate EvalDB
-  Mgr -> TopicDB : saveTopic(topicWithResolvedFinalScore)
-  activate TopicDB
-  TopicDB --> Mgr : updatedTopic
-  deactivate TopicDB
-  Mgr -> IAudit : recordImmutableLog(appealResolutionEvent)
+  Mgr -> IAudit : recordImmutableLog(appealMemberScoreEvent)
   activate IAudit
   IAudit --> Mgr : auditLog
   deactivate IAudit
-  Mgr -> INotif : broadcastNotification(studentGroup, finalAppealResultNotif)
-  activate INotif
-  INotif --> Mgr : outboxSaved
-  deactivate INotif
+  Mgr -> EvalDB : findScoresByTopicAndRound(lockedAppeal.topicId, APPEAL)
+  activate EvalDB
+  EvalDB --> Mgr : appealScores
+  deactivate EvalDB
+  alt appealScores.size() == appealAssignments.size() (100% completed)
+    Mgr -> EvalDB : saveGradeAppeal(resolvedAppealWithAvgScore)
+    activate EvalDB
+    EvalDB --> Mgr : savedAppeal
+    deactivate EvalDB
+    Mgr -> TopicDB : saveTopic(topicWithResolvedFinalScore)
+    activate TopicDB
+    TopicDB --> Mgr : updatedTopic
+    deactivate TopicDB
+    Mgr -> IAudit : recordImmutableLog(appealFinalizedEvent)
+    activate IAudit
+    IAudit --> Mgr : auditLog
+    deactivate IAudit
+    Mgr -> INotif : broadcastNotification(studentGroup, finalAppealResultNotif)
+    activate INotif
+    INotif --> Mgr : void
+    deactivate INotif
+  else Waiting for remaining appeal council members
+    Mgr -> EvalDB : saveGradeAppeal(inReviewAppeal)
+    activate EvalDB
+    EvalDB --> Mgr : savedAppeal
+    deactivate EvalDB
+  end
   Mgr --> Api : savedAppeal
   deactivate Mgr
   Api --> SecFilter : HTTP 200 OK (GradeAppealDTO)
@@ -1174,12 +1222,13 @@ class AppealResolutionForm {
   --
   +downloadEvidence(appealId : String, fileId : String) : void
   +submitAppealResolution(appealId : String, newScore : float, comment : String) : void
+  +displayResolutionOutcome() : void
 }
 
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -1207,9 +1256,11 @@ class GradeAppealManager {
 class EvaluationDB {
   (from Business Services::Persistence)
   --
+  +findAppealById(appealId : String) : GradeAppeal
   +findAppealByIdForUpdate(appealId : String) : GradeAppeal
   +findAssignmentsByTopicAndRound(topicId : String, round : EvaluationRoundEnum) : List<CouncilAssignment>
-  +saveScoreWithVersionCheck(record : EvaluationRecord) : EvaluationRecord
+  +findScoresByTopicAndRound(topicId : String, round : EvaluationRoundEnum) : List<EvaluationRecord>
+  +saveScoreWithVersionCheck(record : EvaluationRecord, expectedVersion : long) : EvaluationRecord
   +saveGradeAppeal(appeal : GradeAppeal) : GradeAppeal
 }
 
@@ -1223,6 +1274,7 @@ class GradeAppeal {
   (from Business Services::Domain::Evaluation)
   -appealId : String
   -topicId : String
+  -evidenceFileId : String
   -status : AppealStatusEnum
   -resolvedScore : float
   -resolutionComment : String
@@ -1234,6 +1286,7 @@ class EvaluationRecord {
   -round : EvaluationRoundEnum
   -score : float
   -comment : String
+  -version : long
 }
 
 class ResearchTopic {
@@ -1261,9 +1314,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-AppealResolutionForm "1" ..> "1" SecurityFilterChain
+AppealResolutionForm ..> GradeAppealApiController : HTTPS/JSON
+GradeAppealApiController ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" GradeAppealApiController
 GradeAppealApiController "1" --> "1" GradeAppealManager
 GradeAppealManager "1" --> "1" EvaluationDB
 GradeAppealManager "1" --> "1" ResearchTopicDB
@@ -1277,7 +1330,6 @@ ResearchTopic "1" -- "0..*" GradeAppeal
 ResearchTopic "1" -- "0..*" EvaluationRecord
 @enduml
 ```
-
 ---
 
 ## 2.13. Lên lịch trình các đợt NCKH (UC 2.13)
@@ -1315,15 +1367,15 @@ Period --> Mgr : publishedPeriod
 deactivate Period
 Mgr -> ISched : schedulePhaseGateJobs(publishedPeriod)
 activate ISched
-ISched --> Mgr : phaseJobsRegistered
+ISched --> Mgr : void
 deactivate ISched
 Mgr -> ISched : scheduleReportDeadlineJob(publishedPeriod)
 activate ISched
-ISched --> Mgr : deadlineJobRegistered
+ISched --> Mgr : void
 deactivate ISched
 Mgr -> INotif : broadcastNotification(allFacultyAccounts, periodPublishedNotif)
 activate INotif
-INotif --> Mgr : outboxSaved
+INotif --> Mgr : void
 deactivate INotif
 Mgr -> IAudit : recordImmutableLog(publishPeriodEvent)
 activate IAudit
@@ -1416,14 +1468,14 @@ SecFilter -> TokenStore : validate(opaqueToken)
 activate TokenStore
 TokenStore --> SecFilter : sessionContext(actorId, roles)
 deactivate TokenStore
-alt [Has role DEAN]
+alt Has role DEAN
   SecFilter -> Mgr : publishResearchPeriod(actorId, dto)
   activate Mgr
   note right of Mgr : @PreAuthorize("hasRole('DEAN')")
   Mgr --> SecFilter : publishedPeriod
   deactivate Mgr
   SecFilter --> Form : success
-else [Not DEAN]
+else Not DEAN
   SecFilter -> IAudit : recordImmutableLog(forbiddenPeriodPublishEvent)
   activate IAudit
   note right of IAudit : REQUIRES_NEW
@@ -1452,7 +1504,7 @@ class PeriodScheduleForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -1473,9 +1525,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-PeriodScheduleForm "1" --> "1" SecurityFilterChain
+PeriodScheduleForm "1" --> "1" ScheduleAndCouncilManager
+ScheduleAndCouncilManager ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" ScheduleAndCouncilManager
 SecurityFilterChain ..> IAuditLogSystem
 @enduml
 ```
@@ -1502,29 +1554,29 @@ activate Form
 Form -> Mgr : publishResearchPeriod(deanId, dto)
 activate Mgr
 note right of Mgr : @Transactional (REQUIRED)\nValidate sequential milestones
-alt [Valid milestones]
+alt Valid milestones
   Mgr -> TopicDB : savePeriod(publishedPeriod)
   activate TopicDB
   TopicDB --> Mgr : savedPeriod
   deactivate TopicDB
   Mgr -> ISched : schedulePhaseGateJobs(savedPeriod)
   activate ISched
-  ISched --> Mgr : jobsPersisted
+  ISched --> Mgr : void
   deactivate ISched
   Mgr -> ISched : scheduleReportDeadlineJob(savedPeriod)
   activate ISched
-  ISched --> Mgr : deadlineJobPersisted
+  ISched --> Mgr : void
   deactivate ISched
   Mgr -> INotif : broadcastNotification(allFacultyAccounts, periodPublishedNotif)
   activate INotif
-  INotif --> Mgr : outboxSaved
+  INotif --> Mgr : void
   deactivate INotif
   Mgr -> IAudit : recordImmutableLog(publishPeriodEvent)
   activate IAudit
   IAudit --> Mgr : auditLog
   deactivate IAudit
   Mgr --> Form : savedPeriod
-else [Invalid milestone order]
+else Invalid milestone order
   Mgr --> Form : throw InvalidTimelineException
 end
 deactivate Mgr
@@ -1637,7 +1689,7 @@ class ScheduleAndCouncilManager {
   +publishResearchPeriod(deanId : String, dto : PeriodScheduleDTO) : ResearchPeriod
 }
 
-PeriodScheduleForm "1" ..> "1" ScheduleAndCouncilApiController : HTTPS/JSON (Fetch API)
+PeriodScheduleForm ..> ScheduleAndCouncilApiController : HTTPS/JSON (Fetch API)
 ScheduleAndCouncilApiController "1" --> "1" ScheduleAndCouncilManager
 @enduml
 ```
@@ -1646,7 +1698,7 @@ ScheduleAndCouncilApiController "1" --> "1" ScheduleAndCouncilManager
 
 **Tinh chỉnh mô tả luồng sự kiện mức thiết kế:**
 1. Trưởng khoa gửi `POST /api/dean/periods` (Cookie + CSRF) qua `SecurityFilterChain` → `ScheduleAndCouncilApiController` → `ScheduleAndCouncilManager`.
-2. Kiểm tra `@PreAuthorize("hasRole('DEAN')")` và tính tuần tự toàn bộ các mốc thời gian (lỗi mốc trả `422`).
+2. Kiểm tra `@PreAuthorize("hasRole('DEAN')")` và tính tuần tự toàn bộ các mốc thời gian theo múi giờ chuẩn `Asia/Ho_Chi_Minh` cùng lịch ngày làm việc cho cửa sổ phúc khảo 07 ngày làm việc (lỗi mốc trả `422`; nếu cho phép điều chỉnh đợt đã công bố thì tăng `scheduleVersion` để vô hiệu job lịch cũ).
 3. Trong `@Transactional`: lưu `ResearchPeriod (PUBLISHED)` qua `ResearchTopicDB.savePeriod`, đăng ký job cổng giai đoạn (`schedulePhaseGateJobs`, bao gồm tự động chốt cửa sổ phúc khảo 07 ngày làm việc) và job kiểm tra hạn báo cáo (`scheduleReportDeadlineJob`) qua `IBackgroundJobSchedulerSystem`, gửi thông báo toàn Khoa qua `INotificationSystem.broadcastNotification`, ghi `IAuditLogSystem.recordImmutableLog` (`R-05`) → trả `HTTP 201 Created`.
 
 ```plantuml
@@ -1680,25 +1732,25 @@ Api -> Mgr : publishResearchPeriod(deanId, dto)
 activate Mgr
 note right of Mgr : @PreAuthorize("hasRole('DEAN')")\n@Transactional (REQUIRED)
 Mgr -> Mgr : validatePeriodMilestones(dto)
-alt [Invalid milestone chronology]
+alt Invalid milestone chronology
   Mgr --> Api : throw InvalidTimelineException
   Api --> SecFilter : HTTP 422 Unprocessable Entity (ErrorDTO)
-else [Valid milestones]
+else Valid milestones
   Mgr -> TopicDB : savePeriod(publishedPeriod)
   activate TopicDB
   TopicDB --> Mgr : savedPeriod
   deactivate TopicDB
   Mgr -> ISched : schedulePhaseGateJobs(savedPeriod)
   activate ISched
-  ISched --> Mgr : phaseJobsPersisted
+  ISched --> Mgr : void
   deactivate ISched
   Mgr -> ISched : scheduleReportDeadlineJob(savedPeriod)
   activate ISched
-  ISched --> Mgr : deadlineJobPersisted
+  ISched --> Mgr : void
   deactivate ISched
   Mgr -> INotif : broadcastNotification(allFacultyAccounts, periodPublishedNotif)
   activate INotif
-  INotif --> Mgr : outboxSaved
+  INotif --> Mgr : void
   deactivate INotif
   Mgr -> IAudit : recordImmutableLog(publishPeriodEvent)
   activate IAudit
@@ -1731,7 +1783,7 @@ class PeriodScheduleForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -1789,9 +1841,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-PeriodScheduleForm "1" ..> "1" SecurityFilterChain
+PeriodScheduleForm ..> ScheduleAndCouncilApiController : HTTPS/JSON
+ScheduleAndCouncilApiController ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" ScheduleAndCouncilApiController
 ScheduleAndCouncilApiController "1" --> "1" ScheduleAndCouncilManager
 ScheduleAndCouncilManager "1" --> "1" ResearchTopicDB
 ScheduleAndCouncilManager ..> IBackgroundJobSchedulerSystem
@@ -1839,7 +1891,7 @@ Assign --> Mgr : assignmentList
 deactivate Assign
 Mgr -> INotif : broadcastNotification(assignedAccounts, councilAssignmentNotif)
 activate INotif
-INotif --> Mgr : outboxSaved
+INotif --> Mgr : void
 deactivate INotif
 Mgr -> IAudit : recordImmutableLog(assignCouncilEvent)
 activate IAudit
@@ -1950,7 +2002,7 @@ class CouncilAssignmentForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -1965,9 +2017,9 @@ class ScheduleAndCouncilManager {
   +assignCouncil(deanId : String, dto : CouncilAssignmentDTO) : List<CouncilAssignment>
 }
 
-CouncilAssignmentForm "1" --> "1" SecurityFilterChain
+CouncilAssignmentForm "1" --> "1" ScheduleAndCouncilManager
+ScheduleAndCouncilManager ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" ScheduleAndCouncilManager
 @enduml
 ```
 
@@ -1998,7 +2050,7 @@ Mgr -> TopicDB : findTopicById(dto.topicId)
 activate TopicDB
 TopicDB --> Mgr : topic
 deactivate TopicDB
-opt [dto.councilType == APPEAL]
+opt dto.councilType == APPEAL
   Mgr -> EvalDB : findAppealById(dto.appealId)
   activate EvalDB
   EvalDB --> Mgr : gradeAppeal
@@ -2012,21 +2064,21 @@ Mgr -> UserDB : findAvailableCouncilMembers()
 activate UserDB
 UserDB --> Mgr : validMembers
 deactivate UserDB
-alt [No supervisor conflict & no initial-council overlap]
+alt No supervisor conflict & no initial-council overlap
   Mgr -> EvalDB : saveAssignments(newAssignments)
   activate EvalDB
   EvalDB --> Mgr : savedAssignments
   deactivate EvalDB
   Mgr -> INotif : broadcastNotification(assignedAccounts, councilAssignmentNotif)
   activate INotif
-  INotif --> Mgr : outboxSaved
+  INotif --> Mgr : void
   deactivate INotif
   Mgr -> IAudit : recordImmutableLog(assignCouncilEvent)
   activate IAudit
   IAudit --> Mgr : auditLog
   deactivate IAudit
   Mgr --> Form : savedAssignments
-else [Conflict of interest violated]
+else Conflict of interest violated
   Mgr --> Form : throw ConflictOfInterestException
 end
 deactivate Mgr
@@ -2149,7 +2201,7 @@ class ScheduleAndCouncilManager {
   +assignCouncil(deanId : String, dto : CouncilAssignmentDTO) : List<CouncilAssignment>
 }
 
-CouncilAssignmentForm "1" ..> "1" ScheduleAndCouncilApiController : HTTPS/JSON (Fetch API)
+CouncilAssignmentForm ..> ScheduleAndCouncilApiController : HTTPS/JSON (Fetch API)
 ScheduleAndCouncilApiController "1" --> "1" ScheduleAndCouncilManager
 @enduml
 ```
@@ -2158,7 +2210,7 @@ ScheduleAndCouncilApiController "1" --> "1" ScheduleAndCouncilManager
 
 **Tinh chỉnh mô tả luồng sự kiện mức thiết kế:**
 1. Trưởng khoa chọn loại hội đồng (`INITIAL_DEFENSE` hoặc `APPEAL`), gửi `POST /api/dean/councils/assignments` (Cookie + CSRF) qua `SecurityFilterChain` → `ScheduleAndCouncilApiController` → `ScheduleAndCouncilManager`.
-2. Kiểm tra `@PreAuthorize("hasRole('DEAN')")`, nạp `ResearchTopic`, (nếu phúc khảo: nạp `GradeAppeal` và hội đồng sơ khảo từ `EvaluationDB`), kiểm tra **2 ràng buộc chống xung đột lợi ích** (GVHD không trong hội đồng nghiệm thu; thành viên hội đồng phúc khảo không trùng hội đồng sơ khảo — vi phạm trả `422`).
+2. Trong `@Transactional`, kiểm tra `@PreAuthorize("hasRole('DEAN')")`, **khóa điều phối lượt chấm `EvaluationDB.lockEvaluationRound(dto.topicId)`** (đồng bộ an toàn với UC 2.11 & UC 2.12), nạp `ResearchTopic` (và `GradeAppeal` + hội đồng sơ khảo nếu là phúc khảo), kiểm tra trạng thái hợp lệ, **chống phân công trùng (`UNIQUE(topicId, round, memberId)`)** và **2 ràng buộc chống xung đột lợi ích** (GVHD ≠ thành viên HĐ; HĐ phúc khảo ≠ HĐ sơ khảo — vi phạm trả `422`/`409`).
 3. Trong `@Transactional`: lưu `CouncilAssignment` qua `EvaluationDB.saveAssignments`, phát thông báo tới các thành viên được phân công qua `INotificationSystem.broadcastNotification`, ghi `IAuditLogSystem.recordImmutableLog` (`R-05`) → trả `HTTP 201 Created`.
 
 ```plantuml
@@ -2192,11 +2244,16 @@ activate Api
 Api -> Mgr : assignCouncil(deanId, dto)
 activate Mgr
 note right of Mgr : @PreAuthorize("hasRole('DEAN')")\n@Transactional (REQUIRED)
+Mgr -> EvalDB : lockEvaluationRound(dto.topicId)
+activate EvalDB
+note right of EvalDB : Coordinated lock with UC 2.11 & UC 2.12
+EvalDB --> Mgr : roundState
+deactivate EvalDB
 Mgr -> TopicDB : findTopicById(dto.topicId)
 activate TopicDB
 TopicDB --> Mgr : topic
 deactivate TopicDB
-opt [dto.councilType == APPEAL]
+opt dto.councilType == APPEAL
   Mgr -> EvalDB : findAppealById(dto.appealId)
   activate EvalDB
   EvalDB --> Mgr : gradeAppeal
@@ -2210,17 +2267,17 @@ Mgr -> UserDB : findAvailableCouncilMembers()
 activate UserDB
 UserDB --> Mgr : availableMembers
 deactivate UserDB
-alt [Supervisor in council OR appeal council overlaps initial council]
+alt Supervisor in council OR appeal council overlaps initial council
   Mgr --> Api : throw ConflictOfInterestException
   Api --> SecFilter : HTTP 422 Unprocessable Entity (ErrorDTO)
-else [All independence constraints satisfied]
+else All independence constraints satisfied
   Mgr -> EvalDB : saveAssignments(newAssignments)
   activate EvalDB
   EvalDB --> Mgr : savedAssignments
   deactivate EvalDB
   Mgr -> INotif : broadcastNotification(assignedAccounts, councilAssignmentNotif)
   activate INotif
-  INotif --> Mgr : outboxSaved
+  INotif --> Mgr : void
   deactivate INotif
   Mgr -> IAudit : recordImmutableLog(assignCouncilEvent)
   activate IAudit
@@ -2253,7 +2310,7 @@ class CouncilAssignmentForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -2285,6 +2342,7 @@ class ResearchTopicDB {
 class EvaluationDB {
   (from Business Services::Persistence)
   --
+  +lockEvaluationRound(topicId : String) : EvaluationRoundState
   +findAppealById(appealId : String) : GradeAppeal
   +findAssignmentsByTopicAndRound(topicId : String, round : EvaluationRoundEnum) : List<CouncilAssignment>
   +saveAssignments(assignments : List<CouncilAssignment>) : List<CouncilAssignment>
@@ -2330,9 +2388,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-CouncilAssignmentForm "1" ..> "1" SecurityFilterChain
+CouncilAssignmentForm ..> ScheduleAndCouncilApiController : HTTPS/JSON
+ScheduleAndCouncilApiController ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" ScheduleAndCouncilApiController
 ScheduleAndCouncilApiController "1" --> "1" ScheduleAndCouncilManager
 ScheduleAndCouncilManager "1" --> "1" ResearchTopicDB
 ScheduleAndCouncilManager "1" --> "1" EvaluationDB
@@ -2375,7 +2433,7 @@ participant ":IFacultyManagementSystem" as IFac
 participant ":INotificationSystem" as INotif
 participant ":IAuditLogSystem" as IAudit
 
-alt [Create or Cancel shift]
+alt Create or Cancel shift
   A -> Form : createOrCancelShift(shiftDto)
   activate Form
   Form -> Mgr : createRegistrationShift(adminId, shiftDto)
@@ -2386,11 +2444,11 @@ alt [Create or Cancel shift]
   deactivate Shift
   Mgr -> ISched : scheduleShiftJobs(shift)
   activate ISched
-  ISched --> Mgr : shiftJobsRegistered
+  ISched --> Mgr : void
   deactivate ISched
   Mgr -> INotif : broadcastNotification(facultyAccounts, shiftChangeNotif)
   activate INotif
-  INotif --> Mgr : outboxSaved
+  INotif --> Mgr : void
   deactivate INotif
   Mgr -> IAudit : recordImmutableLog(shiftChangeEvent)
   activate IAudit
@@ -2398,7 +2456,7 @@ alt [Create or Cancel shift]
   deactivate IAudit
   Mgr --> Form : shift
   deactivate Mgr
-else [Close shift & enqueue Faculty sync]
+else Close shift & enqueue Faculty sync
   A -> Form : closeShiftAndExport(shiftId)
   Form -> Mgr : closeShiftAndExportToFaculty(adminId, shiftId)
   activate Mgr
@@ -2416,13 +2474,13 @@ else [Close shift & enqueue Faculty sync]
   deactivate IAudit
   Mgr --> Form : syncTaskId
   deactivate Mgr
-else [Retry failed Faculty sync task]
+else Retry failed Faculty sync task
   A -> Form : retrySyncTask(taskId)
   Form -> Mgr : retryFacultySync(adminId, taskId)
   activate Mgr
   Mgr -> IFac : retrySync(taskId)
   activate IFac
-  IFac --> Mgr : reQueued
+  IFac --> Mgr : void
   deactivate IFac
   Mgr -> IAudit : recordImmutableLog(retrySyncEvent)
   activate IAudit
@@ -2526,14 +2584,14 @@ SecFilter -> TokenStore : validate(opaqueToken)
 activate TokenStore
 TokenStore --> SecFilter : sessionContext(actorId, roles)
 deactivate TokenStore
-alt [Has role ADMIN]
+alt Has role ADMIN
   SecFilter -> Mgr : closeShiftAndExportToFaculty(actorId, shiftId)
   activate Mgr
   note right of Mgr : @PreAuthorize("hasRole('ADMIN')")
   Mgr --> SecFilter : syncTaskId
   deactivate Mgr
   SecFilter --> Form : success
-else [Not ADMIN]
+else Not ADMIN
   SecFilter -> IAudit : recordImmutableLog(forbiddenShiftOpEvent)
   activate IAudit
   note right of IAudit : REQUIRES_NEW
@@ -2562,7 +2620,7 @@ class RegistrationShiftManagementForm {
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -2583,9 +2641,9 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-RegistrationShiftManagementForm "1" --> "1" SecurityFilterChain
+RegistrationShiftManagementForm "1" --> "1" RegistrationShiftManager
+RegistrationShiftManager ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" RegistrationShiftManager
 SecurityFilterChain ..> IAuditLogSystem
 @enduml
 ```
@@ -2620,7 +2678,7 @@ Mgr -> TopicDB : saveShift(closedShift)
 activate TopicDB
 TopicDB --> Mgr : savedShift
 deactivate TopicDB
-Mgr -> TopicDB : findOpenTopicsInShift(shiftId)
+Mgr -> TopicDB : findApprovedTopicsAndGroupsForShift(shiftId)
 activate TopicDB
 TopicDB --> Mgr : approvedTopics
 deactivate TopicDB
@@ -2747,17 +2805,18 @@ class RegistrationShiftManager {
   +retryFacultySync(adminId : String, taskId : String) : void
 }
 
-RegistrationShiftManagementForm "1" ..> "1" AdminShiftApiController : HTTPS/JSON (Fetch API)
+RegistrationShiftManagementForm ..> AdminShiftApiController : HTTPS/JSON (Fetch API)
 AdminShiftApiController "1" --> "1" RegistrationShiftManager
 @enduml
 ```
 
 ### 2.15.5. Bước 5 — Thiết kế cuối cùng tích hợp tất cả (`Final Integrated Design` — UC 2.15)
 
-**Tinh chỉnh mô tả luồng sự kiện mức thiết kế:**
-1. **Tạo / Hủy ca (`POST /api/admin/shifts`, `/cancel`):** Xác thực `@PreAuthorize("hasRole('ADMIN')")` → trong `@Transactional` lưu `RegistrationShift` qua `ResearchTopicDB`, gọi `IBackgroundJobSchedulerSystem.scheduleShiftJobs(shift)` (lập lịch tự động mở/đóng ca hoặc tăng `scheduleVersion` khi hủy), gửi `INotificationSystem.broadcastNotification` và ghi `IAuditLogSystem` → trả `HTTP 201`/`200`.
-2. **Đóng ca & Đồng bộ Khoa (`POST /api/admin/shifts/{shiftId}/close`):** Trong cùng `@Transactional` chuyển ca sang `CLOSED`, gọi `IFacultyManagementSystem.exportApprovedTopicsAndGroups(closedShift, approvedTopics)` cố định `approvedPayload` + `idempotencyKey` vào `FacultySyncTask` bền vững (gửi HTTP tới Khoa bất đồng bộ sau commit trên `AsyncWorkerThread`, không giữ khóa DB), ghi Audit → trả `HTTP 202 Accepted (taskId)`.
-3. **Thử lại đồng bộ (`POST /api/admin/faculty-sync/{taskId}/retry`):** Gọi `IFacultyManagementSystem.retrySync(taskId)` đưa tác vụ `FAILED_INTERVENTION_REQUIRED` trở lại hàng đợi với nguyên payload & `idempotencyKey` ban đầu + ghi Audit → trả `HTTP 202 Accepted`.
+**Tinh chỉnh mô tả luồng sự kiện mức thiết kế (đủ cả 4 nhánh Create / Cancel / Close / Retry):**
+1. **Tạo ca (`POST /api/admin/shifts`):** Qua mẫu `Protected HTTP Request` (`@PreAuthorize("hasRole('ADMIN')")`) → trong `@Transactional` kiểm tra đợt `ResearchPeriod` đã `PUBLISHED` (`findPeriodById`) và chưa có ca chồng lấn → lưu `RegistrationShift` qua `ResearchTopicDB.saveShift`, gọi `IBackgroundJobSchedulerSystem.scheduleShiftJobs(savedShift)` (lập lịch tự động mở/đóng ca), phát thông báo toàn Khoa (`INotificationSystem.broadcastNotification`) và ghi `IAuditLogSystem` → trả `HTTP 201 Created`.
+2. **Hủy ca (`POST /api/admin/shifts/{shiftId}/cancel`):** Kiểm tra lý do hủy bắt buộc (trống trả `422`) → trong `@Transactional` khóa ca (`findShiftByIdForUpdate`), kiểm tra trạng thái cho phép hủy (`SCHEDULED`/`OPEN`, nếu đã `CLOSED`/`CANCELLED` trả `409 Conflict`), tăng `scheduleVersion`, lưu `CANCELLED` qua `ResearchTopicDB.saveShift`, gọi `IBackgroundJobSchedulerSystem.scheduleShiftJobs(savedShift)` để vô hiệu job mở/đóng cũ, phát thông báo & ghi Audit cùng commit → trả `HTTP 200 OK`.
+3. **Đóng ca & Đồng bộ Khoa (`POST /api/admin/shifts/{shiftId}/close`):** Trong `@Transactional` khóa ca (`findShiftByIdForUpdate`) phối hợp cùng UC 2.4 & 2.8, kiểm tra trạng thái `OPEN`, chuyển ca sang `CLOSED`, truy vấn danh sách đề tài & nhóm đã duyệt cần chốt bằng **`ResearchTopicDB.findApprovedTopicsAndGroupsForShift(shiftId)`** (ngữ nghĩa rõ ràng, không dùng `findOpenTopicsInShift`), gọi `IFacultyManagementSystem.exportApprovedTopicsAndGroups(savedShift, approvedTopics)` cố định `approvedPayload` + `idempotencyKey` vào `FacultySyncTask` trong **cùng giao dịch đóng ca** và ghi Audit → trả `HTTP 202 Accepted (taskId)`. *(Luồng đóng ca tự động bằng `ScheduledJobHandler` và gửi HTTP POST trên `AsyncWorkerThread` sau commit được đặc tả trong `RT` và `Subsystem Design`, không vẽ mũi tên đi ra từ interface tại đây.)*
+4. **Thử lại đồng bộ (`POST /api/admin/faculty-sync/{taskId}/retry`):** Gọi `IFacultyManagementSystem.retrySync(taskId)` để requeue tác vụ ở trạng thái `FAILED_INTERVENTION_REQUIRED` với nguyên `approvedPayload` & `idempotencyKey` ban đầu (không gửi HTTP trong TX) + ghi Audit → trả `HTTP 202 Accepted`.
 
 ```plantuml
 @startuml
@@ -2777,7 +2836,7 @@ participant ":IFacultyManagementSystem" as IFac
 participant ":INotificationSystem" as INotif
 participant ":IAuditLogSystem" as IAudit
 
-alt [Create registration shift]
+alt Create registration shift
   A -> Form : createShift(dto)
   activate Form
   Form -> SecFilter : POST /api/admin/shifts (ShiftCreateDTO + Cookie + CSRF)
@@ -2791,29 +2850,86 @@ alt [Create registration shift]
   Api -> Mgr : createRegistrationShift(adminId, dto)
   activate Mgr
   note right of Mgr : @PreAuthorize("hasRole('ADMIN')")\n@Transactional (REQUIRED)
-  Mgr -> TopicDB : saveShift(newShift)
+  Mgr -> TopicDB : findPeriodById(dto.periodId)
   activate TopicDB
-  TopicDB --> Mgr : savedShift
+  TopicDB --> Mgr : period
   deactivate TopicDB
-  Mgr -> ISched : scheduleShiftJobs(savedShift)
-  activate ISched
-  ISched --> Mgr : scheduled
-  deactivate ISched
-  Mgr -> INotif : broadcastNotification(facultyAccounts, newShiftNotif)
-  activate INotif
-  INotif --> Mgr : outboxSaved
-  deactivate INotif
-  Mgr -> IAudit : recordImmutableLog(createShiftEvent)
-  activate IAudit
-  IAudit --> Mgr : auditLog
-  deactivate IAudit
-  Mgr --> Api : savedShift
-  deactivate Mgr
-  Api --> SecFilter : HTTP 201 Created (ShiftDTO)
-  deactivate Api
+  alt Period not PUBLISHED or invalid shift window
+    Mgr --> Api : throw ValidationException
+    Api --> SecFilter : HTTP 422 Unprocessable Entity
+  else Valid published period
+    Mgr -> TopicDB : saveShift(newShift)
+    activate TopicDB
+    TopicDB --> Mgr : savedShift
+    deactivate TopicDB
+    Mgr -> ISched : scheduleShiftJobs(savedShift)
+    activate ISched
+    ISched --> Mgr : void
+    deactivate ISched
+    Mgr -> INotif : broadcastNotification(facultyAccounts, newShiftNotif)
+    activate INotif
+    INotif --> Mgr : void
+    deactivate INotif
+    Mgr -> IAudit : recordImmutableLog(createShiftEvent)
+    activate IAudit
+    IAudit --> Mgr : auditLog
+    deactivate IAudit
+    Mgr --> Api : savedShift
+    deactivate Mgr
+    Api --> SecFilter : HTTP 201 Created (ShiftDTO)
+    deactivate Api
+  end
   SecFilter --> Form : response
   deactivate SecFilter
-else [Close shift & enqueue Faculty sync]
+else Cancel registration shift
+  A -> Form : cancelShift(shiftId, reason)
+  Form -> SecFilter : POST /api/admin/shifts/{shiftId}/cancel (CancelReasonDTO + Cookie + CSRF)
+  activate SecFilter
+  SecFilter -> TokenStore : validate(opaqueToken)
+  activate TokenStore
+  TokenStore --> SecFilter : sessionContext(adminId, ADMIN)
+  deactivate TokenStore
+  SecFilter -> Api : postCancelShift(shiftId, req)
+  activate Api
+  Api -> Mgr : cancelRegistrationShift(adminId, shiftId, req.reason)
+  activate Mgr
+  note right of Mgr : @Transactional (REQUIRED)\nLock shift + increment scheduleVersion
+  Mgr -> TopicDB : findShiftByIdForUpdate(shiftId)
+  activate TopicDB
+  TopicDB --> Mgr : lockedShift
+  deactivate TopicDB
+  alt Reason blank
+    Mgr --> Api : throw ValidationException
+    Api --> SecFilter : HTTP 422 Unprocessable Entity
+  else lockedShift already CLOSED or CANCELLED
+    Mgr --> Api : throw IllegalStateConflictException
+    Api --> SecFilter : HTTP 409 Conflict
+  else Cancellable shift
+    Mgr -> TopicDB : saveShift(cancelledShiftWithNewVersion)
+    activate TopicDB
+    TopicDB --> Mgr : savedShift
+    deactivate TopicDB
+    Mgr -> ISched : scheduleShiftJobs(savedShift)
+    activate ISched
+    note right of ISched : Invalidates obsolete auto-open/close jobs
+    ISched --> Mgr : void
+    deactivate ISched
+    Mgr -> INotif : broadcastNotification(facultyAccounts, cancelShiftNotif)
+    activate INotif
+    INotif --> Mgr : void
+    deactivate INotif
+    Mgr -> IAudit : recordImmutableLog(cancelShiftEvent)
+    activate IAudit
+    IAudit --> Mgr : auditLog
+    deactivate IAudit
+    Mgr --> Api : savedShift
+    deactivate Mgr
+    Api --> SecFilter : HTTP 200 OK (ShiftDTO)
+    deactivate Api
+  end
+  SecFilter --> Form : response
+  deactivate SecFilter
+else Close shift & enqueue Faculty sync
   A -> Form : closeShiftAndExport(shiftId)
   Form -> SecFilter : POST /api/admin/shifts/{shiftId}/close (Cookie + CSRF)
   activate SecFilter
@@ -2825,34 +2941,40 @@ else [Close shift & enqueue Faculty sync]
   activate Api
   Api -> Mgr : closeShiftAndExportToFaculty(adminId, shiftId)
   activate Mgr
-  note right of Mgr : @Transactional (REQUIRED)\nAtomic close + FacultySyncTask
-  Mgr -> TopicDB : findShiftById(shiftId)
+  note right of Mgr : @Transactional (REQUIRED)\nLock shift (coordinated with UC 2.4 & 2.8)
+  Mgr -> TopicDB : findShiftByIdForUpdate(shiftId)
   activate TopicDB
-  TopicDB --> Mgr : shift
+  TopicDB --> Mgr : lockedShift
   deactivate TopicDB
-  Mgr -> TopicDB : saveShift(closedShift)
-  activate TopicDB
-  TopicDB --> Mgr : savedShift
-  deactivate TopicDB
-  Mgr -> TopicDB : findOpenTopicsInShift(shiftId)
-  activate TopicDB
-  TopicDB --> Mgr : approvedTopics
-  deactivate TopicDB
-  Mgr -> IFac : exportApprovedTopicsAndGroups(savedShift, approvedTopics)
-  activate IFac
-  IFac --> Mgr : taskId
-  deactivate IFac
-  Mgr -> IAudit : recordImmutableLog(closeShiftEvent)
-  activate IAudit
-  IAudit --> Mgr : auditLog
-  deactivate IAudit
-  Mgr --> Api : taskId
-  deactivate Mgr
-  Api --> SecFilter : HTTP 202 Accepted (SyncTaskStatusDTO)
-  deactivate Api
+  alt lockedShift.status != OPEN
+    Mgr --> Api : throw IllegalStateConflictException
+    Api --> SecFilter : HTTP 409 Conflict
+  else Shift is OPEN
+    Mgr -> TopicDB : findApprovedTopicsAndGroupsForShift(shiftId)
+    activate TopicDB
+    TopicDB --> Mgr : approvedTopicsAndGroups
+    deactivate TopicDB
+    Mgr -> TopicDB : saveShift(closedShift)
+    activate TopicDB
+    TopicDB --> Mgr : savedShift
+    deactivate TopicDB
+    Mgr -> IFac : exportApprovedTopicsAndGroups(savedShift, approvedTopicsAndGroups)
+    activate IFac
+    note right of IFac : Creates FacultySyncTask in same TX;\nHTTP POST runs asynchronously after commit
+    IFac --> Mgr : taskId
+    deactivate IFac
+    Mgr -> IAudit : recordImmutableLog(closeShiftEvent)
+    activate IAudit
+    IAudit --> Mgr : auditLog
+    deactivate IAudit
+    Mgr --> Api : taskId
+    deactivate Mgr
+    Api --> SecFilter : HTTP 202 Accepted (SyncTaskStatusDTO)
+    deactivate Api
+  end
   SecFilter --> Form : response
   deactivate SecFilter
-else [Retry failed Faculty sync task]
+else Retry failed Faculty sync task
   A -> Form : retrySyncTask(taskId)
   Form -> SecFilter : POST /api/admin/faculty-sync/{taskId}/retry (Cookie + CSRF)
   activate SecFilter
@@ -2866,7 +2988,8 @@ else [Retry failed Faculty sync task]
   activate Mgr
   Mgr -> IFac : retrySync(taskId)
   activate IFac
-  IFac --> Mgr : reQueued
+  note right of IFac : Re-queues eligible failed task (no HTTP inside TX)
+  IFac --> Mgr : void
   deactivate IFac
   Mgr -> IAudit : recordImmutableLog(retrySyncEvent)
   activate IAudit
@@ -2897,12 +3020,13 @@ class RegistrationShiftManagementForm {
   +cancelShift(shiftId : String, reason : String) : void
   +closeShiftAndExport(shiftId : String) : void
   +retrySyncTask(taskId : String) : void
+  +displayOutcome() : void
 }
 
 class SecurityFilterChain {
   (from Middleware::Security Framework)
   --
-  +processRequest(request : HttpRequest) : HttpResponse
+  +doFilterInternal(request : HttpServletRequest, response : HttpServletResponse, chain : FilterChain) : void
 }
 
 class SessionTokenStore {
@@ -2932,10 +3056,16 @@ class RegistrationShiftManager {
 class ResearchTopicDB {
   (from Business Services::Persistence)
   --
-  +findPublishedPeriodsWithoutShift() : List<ResearchPeriod>
-  +findShiftById(shiftId : String) : RegistrationShift
+  +findPeriodById(periodId : String) : ResearchPeriod
+  +findShiftByIdForUpdate(shiftId : String) : RegistrationShift
   +saveShift(shift : RegistrationShift) : RegistrationShift
-  +findOpenTopicsInShift(shiftId : String) : List<ResearchTopic>
+  +findApprovedTopicsAndGroupsForShift(shiftId : String) : List<ResearchTopic>
+}
+
+class ResearchPeriod {
+  (from Business Services::Domain::ResearchTopic)
+  -periodId : String
+  -status : PeriodStatusEnum
 }
 
 class RegistrationShift {
@@ -2944,6 +3074,7 @@ class RegistrationShift {
   -periodId : String
   -startTime : DateTime
   -endTime : DateTime
+  -scheduleVersion : int
   -status : ShiftStatusEnum
 }
 
@@ -2978,15 +3109,16 @@ interface IAuditLogSystem <<Interface>> {
   +recordImmutableLog(event : AuditEvent) : AuditLog
 }
 
-RegistrationShiftManagementForm "1" ..> "1" SecurityFilterChain
+RegistrationShiftManagementForm ..> AdminShiftApiController : HTTPS/JSON
+AdminShiftApiController ..> SecurityFilterChain : protected by
 SecurityFilterChain "1" --> "1" SessionTokenStore
-SecurityFilterChain "1" --> "1" AdminShiftApiController
 AdminShiftApiController "1" --> "1" RegistrationShiftManager
 RegistrationShiftManager "1" --> "1" ResearchTopicDB
 RegistrationShiftManager ..> IBackgroundJobSchedulerSystem
 RegistrationShiftManager ..> IFacultyManagementSystem
 RegistrationShiftManager ..> INotificationSystem
 RegistrationShiftManager ..> IAuditLogSystem
+ResearchTopicDB "1" --> "0..*" ResearchPeriod
 ResearchTopicDB "1" --> "0..*" RegistrationShift
 ResearchTopicDB "1" --> "0..*" ResearchTopic
 @enduml
